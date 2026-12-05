@@ -1,59 +1,167 @@
-# Jugaadu-Flex-2.0
+<div align="center">
 
-This is a Chrome extension that allows you to view your Grand Total Marks (client side calculation), Select feedback with a single clock in flex student portal easily and calculates SGPA (current semester) and updates CGPA. Also You can toggle dark/light mode and also you can see fees of each semester (without student fess, only courses with credit hours). Contributions and recommendations are welcome.
+<img src="favicon.png" width="96" alt="Jugaadu Flex logo">
 
-<p align="center">
-  <img width="273" height="408" alt="image" src="https://github.com/user-attachments/assets/e4513911-7de0-4001-8572-be3b6ac24737" />
-</p>
-  
-## Installation Procedure
-Follow this installation procedure to get started with the extension. The installation is dependency free and only requires Chrome.
+# Jugaadu Flex 3.0
 
-* Clone this repository.
-* Unzip the folder.
-* Visit  ```chrome://extensions/```.
-* Enable developer mode.
-* Click on ```Load unpacked``` and select the unzipped folder.
+**FlexStudent, but with the missing parts filled in.**
 
-## Usage
-### Marks
-* Visit Marks page on FlexStudent Portal i.e., ```flexstudent.nu.edu.pk/Student/StudentMarks```.
-* Click on extension icon and Click on ```Fix Grand Total Marks``` button.
-* And Boom! all your marks are back where they should be.
-#### Note
-* Only Total Marks calculated are precise, the rest (average, minimum, and maximum) are just calculated based on statistics available on the page because we don't have data of all students that's why we can't calculate class average, minimum and maximum marks.
+![Manifest V3](https://img.shields.io/badge/Manifest-V3-4285F4?logo=googlechrome&logoColor=white)
+![Version](https://img.shields.io/badge/version-3.0.0-00adef)
+![Vanilla JS](https://img.shields.io/badge/vanilla-JS-F7DF1E?logo=javascript&logoColor=black)
+![Dependencies](https://img.shields.io/badge/dependencies-0-A1C83C)
 
-### Feedback
-* Visit Feedback page of a course on FlexStudent Portal i.e., ```flexstudent.nu.edu.pk/Student/FeedBackQuestions```.
-* Click on extension icon and Select your desired Feedback option.
-* Click on ```Select``` button.
-* And Boom! you will see the magic by yourself. 
+Grand totals · Attendance overview · What-if GPA · Fee projection · Feedback autofill · Admit cards
 
-### Admit Card
-* Select Exam term and click on Get Admit card.
+[Install](#-install) · [Features](#-features) · [Privacy](#-privacy--permissions) · [Development](#-development)
 
-### GPA Calculator
-* Visit Transcript page on FlexStudent Portal i.e., ```flexstudent.nu.edu.pk/Student/Transcript```.
-* Click on extension icon and Click on ```Turn on GPA Calculator``` button.
-* Now, just select your estimated grades for each of the courses.
-* And Boom! you will start seeing changes as soon as you start updating your grades.
+<img width="340" alt="Jugaadu Flex popup with Auto-run toggle and admit card download" src="docs/popup.png">
 
-<p align="center">
-  <img src="https://github.com/fahadsheikh003/Jugaadu-Flex-2.0/assets/87650614/2f3f1407-7284-41d4-8fb3-fb6735b6cb98" />
-</p>
+</div>
 
-### Dark Mode
-* You can simply click on ```toggle dark/light mode``` button to switch between dark mode and light mode
-<p align="center">
-  <img width="1908" height="798" alt="image" src="https://github.com/user-attachments/assets/12ac7b72-420c-4261-83ff-53f0a945c62d" />
-</p>
+---
 
-### Fees calculator
-* Manually searching for course and its credit hours and multiplying with total credits fees and summing the fees of courses is very hectic.
-* Now you can simply visit tentative study plan page and click on ```Calculate Fees``` button to check fees of each semester
-<p align="center">
-  <img width="1908" height="810" alt="image" src="https://github.com/user-attachments/assets/bf3e0967-0fc1-425c-ac01-0a756a3d8d7f" />
-</p> 
+## ⚡ At a glance
 
-## Disclaimer
-This code is provided for educational purposes only. The code is not intended to be used for malicious purposes or to gain unauthorized access to any system. The author of this code takes no responsibility for any misuse of the code. Use at your own risk. 
+| FlexStudent page | What you get | Runs on page load |
+|---|---|:-:|
+| Marks | Grand totals per course + all-courses overview | ✅ |
+| Attendance | All-courses overview with 80% warnings | ✅ |
+| Transcript | What-if GPA calculator + CSV export | ✅ |
+| Tentative Study Plan | Semester fees + degree fee projection | ✅ |
+| Course Feedback | One-click fill, single or all pending | Quick Fill bar |
+| Any FlexStudent page | Admit card PDF download (from the popup) | — |
+| Grade Report | Colour legend | ✅ |
+| Challan | Unpaid alert + collapsible payment instructions | ✅ |
+| Course Registration | Instant search filter | ✅ |
+| Consolidated Fee Report | Due / Paid / Balance totals | ✅ |
+
+## 🚀 Install
+
+No build step, no dependencies. Just Chrome (or another Chromium browser).
+
+1. Clone this repository, or download the ZIP and unzip it.
+2. Open `chrome://extensions/`.
+3. Turn on **Developer mode**.
+4. Click **Load unpacked** and select the project folder (the one containing `manifest.json`).
+5. Pin the extension, then log in to [FlexStudent](https://flexstudent.nu.edu.pk).
+
+Page-load enhancements need **Auto-run** to be on.
+
+## ✨ Features
+
+### 🎛️ The popup
+
+- **Auto-run** (on by default) enhances supported pages as soon as they load. Turn it off to run tools manually.
+- The tool for your current page is highlighted. **Jump to another page** takes you to the others.
+- Off FlexStudent, it shows a shortcut to open the portal.
+
+<div align="center">
+<img width="340" alt="Popup with the page list expanded" src="docs/popup-expanded.png">
+</div>
+
+### 📊 Marks
+
+Open `/Student/StudentMarks`. Every course gets its **Grand Total Marks** row filled in, plus an **Overview** table (obtained, class average, graded weightage). Best-of rules are applied by percentage.
+
+> [!NOTE]
+> Your own totals come straight from your marks. Class **average, minimum and maximum** are *estimates* built from the per-assessment statistics on the page, because other students' data isn't available.
+
+### 🗓️ Attendance
+
+Open `/Student/StudentAttendance` for one table covering every course: total classes, absents and attendance %. Courses **below 80%** are highlighted. **2 Lates = 1 Absent**, and holidays are ignored.
+
+### 🎓 What-if GPA
+
+Open `/Student/Transcript`.
+
+- Grade dropdowns appear on your latest semester. SGPA, CGPA and credits update as you pick.
+- Retaken courses count only the latest grade.
+- Toolbar: **Single / Two Columns**, **Export CSV**, **Reset**.
+
+<div align="center">
+<img alt="GPA calculator" src="https://github.com/fahadsheikh003/Jugaadu-Flex-2.0/assets/87650614/2f3f1407-7284-41d4-8fb3-fb6735b6cb98">
+</div>
+
+### 💰 Study plan & fees
+
+Open `/Student/TentativeStudyPlan`.
+
+- Each semester table gets **Tuition**, **SAF (Rs. 2,500)** and **Semester Fee** rows. Non-credit courses are not counted.
+- The popup fetches the live per-credit rate from [nu.edu.pk](https://www.nu.edu.pk/Admissions/FeeStructure) and caches it for 7 days. Use ↻ to refresh. If no rate has been fetched, Rs. 12,000 is used.
+- Visit your **Transcript** first (with the GPA calculator running) to also get **Done / Active** badges, a **Degree Fee Projection** table with remaining credits and estimated remaining tuition.
+
+<div align="center">
+<img width="600" alt="Semester table with Active badges and fee rows" src="docs/study-plan-fees.png">
+</div>
+
+### 📝 Course feedback
+
+Options: Strongly Agree, Agree, Uncertain, Dissatisfied, Strongly Disagree, Randomize.
+
+| Where you are | What happens |
+|---|---|
+| One course form (`/Student/FeedBackQuestions`) | Fills the answers and scrolls to **Submit**. You submit it yourself. |
+| Pending list (`/Student/CourseFeedback`) | Fills **and submits** every pending course. |
+
+- On a single form your choice is remembered. With Auto-run on, the next one is pre-filled. **Stop pre-fill** turns this off.
+- With Auto-run on, the form also gets a **Quick Fill** bar.
+
+> [!WARNING]
+> Bulk mode really submits your feedback. The popup asks for a second click to confirm.
+
+### 🪪 Admit card
+
+From any FlexStudent page, pick **Sessional 1**, **Sessional 2** or **Final** in the popup and click **Download Admit Card**.
+
+### 🧩 Small fixes
+
+Compact sidebar, no more topbar overlap on narrow windows, a fixed double-arrow semester dropdown and unclipped Grade Report badges.
+
+## 🔒 Privacy & permissions
+
+- Talks only to `flexstudent.nu.edu.pk` (using your existing session) and `www.nu.edu.pk` (fee rate). No analytics, no third-party servers.
+- Stores settings and caches locally in `chrome.storage.local`: auto-run, feedback choice, fee rate, degree level and completed/in-progress course codes.
+- Does not run on login pages.
+
+| Permission | Why |
+|---|---|
+| `scripting` | Run tools in your FlexStudent tab |
+| `storage` | Remember settings and caches |
+| Host access | FlexStudent pages and the public fee structure |
+
+## 🛠️ Development
+
+```text
+manifest.json         Extension config (MV3)
+content.js            Page enhancements and calculations
+popup.html, popup.js  Popup UI and fee fetcher
+shared.css            Design tokens and shared components
+styles.css            Styles injected into FlexStudent
+tests/logic.test.js   Unit tests
+docs/                 README screenshots
+```
+
+Run the tests (Node.js, nothing to install):
+
+```bash
+node --test tests/logic.test.js
+```
+
+After editing, click reload on the extension in `chrome://extensions/` and refresh the FlexStudent tab.
+
+## 🤝 Contributing
+
+Contributions and recommendations are welcome. Please keep it dependency-free and make sure the tests pass.
+
+## ⚠️ Disclaimer
+
+This code is provided for educational purposes only. It is not intended to be used for malicious purposes or to gain unauthorized access to any system. This is an unofficial project, not affiliated with FAST-NUCES. The author takes no responsibility for any misuse of the code. Use at your own risk.
+
+---
+
+<div align="center">
+
+Made with ♥ by <a href="https://fahad.secpose.com">Fahad Sheikh</a> &amp; <a href="https://github.com/Abdu1-Ahd">Abdul Ahad</a>
+
+</div>

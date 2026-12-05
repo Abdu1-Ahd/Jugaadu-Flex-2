@@ -1,660 +1,397 @@
-const marksForm = document.getElementById("grand-marks");
-marksForm.addEventListener("submit", handleMarksFormSubmit);
+/* Jugaadu Flex 3.0 — Popup Controller & Live Fee Fetcher */
 
-const feedbackForm = document.getElementById("feedback-form");
-feedbackForm.addEventListener("submit", handleFeedbackFormSubmit);
+const FEE_URL = "https://www.nu.edu.pk/Admissions/FeeStructure";
+const FEE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_FEE = 12000;
 
-const gpaCalculatorForm = document.getElementById("gpa-calculator");
-gpaCalculatorForm.addEventListener("submit", handleCalculatorFormSubmit);
+/** Parse per-credit-hour tuition fee from nu.edu.pk/Admissions/FeeStructure HTML. */
+function parseFeeFromHtml(htmlText, degreeHint = "BS") {
+  if (!htmlText || typeof DOMParser === "undefined") return null;
+  const doc = new DOMParser().parseFromString(htmlText, "text/html");
+  const hint = String(degreeHint).toUpperCase();
 
-const darkModeForm = document.getElementById("dark-mode");
-darkModeForm.addEventListener("submit", handleDarkModeFormSubmit);
+  const isMs = hint.includes("MS") || hint.includes("PHD");
+  let fallbackVal = null;
+  for (const row of doc.querySelectorAll("tr")) {
+    if (!/\d/.test(row.textContent)) continue;
+    const text = row.textContent.replace(/\s+/g, " ").trim();
+    if (/admission|transfer|freeze|retake|rechecking|transcript|certificate|correction|late/i.test(text)) continue;
 
-const feeCalculatorForm = document.getElementById("fee-calc");
-feeCalculatorForm.addEventListener("submit", handleFeeCalculatorFormSubmit);
+    const matchesTuition = /tuition\s*fee|per\s*credit\s*hour/i.test(text);
+    const matchesProgramRow = isMs
+      ? /\b(?:mba|ms|phd)\b/i.test(text)
+      : /\b(?:bba|bs|undergraduate)\b/i.test(text);
 
-const admitCardForm = document.getElementById("admit-card");
-admitCardForm.addEventListener("submit", handleAdmitCardSubmit);
+    if (!matchesTuition && !matchesProgramRow) continue;
+    if (isMs && /\b(?:bba|bs|undergraduate)\b/i.test(text) && !/\b(?:mba|ms|phd)\b/i.test(text)) continue;
+    if (!isMs && /\b(?:mba|ms|phd)\b/i.test(text) && !/\b(?:bba|bs|undergraduate)\b/i.test(text)) continue;
 
-async function handleMarksFormSubmit(event) {
-  event.preventDefault();
-  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  let url;
-  if (tab?.url) {
-    try {
-      url = new URL(tab.url);
-      if (url.hostname !== "flexstudent.nu.edu.pk") {
-        alert("Please open the FlexStudent website first.");
-        return;
-      }
-    } catch {}
-  }
-
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, function: marksMainFunction });
-}
-
-async function handleCalculatorFormSubmit(event) {
-  event.preventDefault();
-  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  let url;
-  if (tab?.url) {
-    try {
-      url = new URL(tab.url);
-      if (url.hostname !== "flexstudent.nu.edu.pk") {
-        alert("Please open the FlexStudent website first.");
-        return;
-      }
-    } catch {}
-  }
-
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, function: calculatorMainFunction });
-}
-
-async function handleDarkModeFormSubmit(event) {
-  event.preventDefault();
-
-  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  let url;
-  if (tab?.url) {
-    try {
-      url = new URL(tab.url);
-      if (url.hostname !== "flexstudent.nu.edu.pk") {
-        alert("Please open the FlexStudent website first.");
-        return; 
-      }
-    } catch (err) {
-      console.error("Invalid URL", err);
-      return;
-    }
-  }
-
-  const result = await chrome.storage.local.get("darkMode");
-  const newState = !result.darkMode; 
-  await chrome.storage.local.set({ darkMode: newState });
-
-  chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    function: DarkModeMainFunction,
-    args: [newState] 
-  });
-}
-
-async function handleFeeCalculatorFormSubmit(event) {
-    event.preventDefault();
-  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  let url;
-  if (tab?.url) {
-    try {
-      url = new URL(tab.url);
-      if (url.hostname !== "flexstudent.nu.edu.pk") {
-        alert("Please open the FlexStudent website first.");
-        return;
-      }
-    } catch {}
-  }
-
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, function: feeCalculatorMainFunction });
-}
-
-async function handleFeedbackFormSubmit(event) {
-  event.preventDefault();
-  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  let url;
-  if (tab?.url) {
-    try {
-      url = new URL(tab.url);
-      if (url.hostname !== "flexstudent.nu.edu.pk") {
-        alert("Please open the FlexStudent website first.");
-        return;
-      }
-    } catch {}
-  }
-
-  const input = document.querySelector('input[name="feedback-radio"]:checked');
-  if (!input) {
-    alert("Please select a feedback option first.");
-    return;
-  }
-
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, function: feedbackMainFunction, args: [input.value] });
-}
-
-async function marksMainFunction() {
-  if (!window.location.href.includes("Student/StudentMarks")) {
-    alert("Please Open Marks Page First");
-    return;
-  }
-
-  const getTd = (className, id) => {
-    const td = document.createElement('td');
-    td.classList.add("text-center");
-    td.classList.add(className);
-    td.id = id;
-    return td;
-  }
-
-  const getTr = (id) => {
-    const tr = document.createElement('tr');
-    tr.classList.add("totalColumn_" + id);
-    tr.appendChild(getTd("totalColGrandTotal", "GrandtotalColMarks_" + id));
-    tr.appendChild(getTd("totalColObtMarks", "GrandtotalObtMarks_" + id));
-    tr.appendChild(getTd("totalColAverageMark", "GrandtotalClassAvg_" + id));
-    tr.appendChild(getTd("totalColMinMarks", "GrandtotalClassMin_" + id));
-    tr.appendChild(getTd("totalColMaxMarks", "GrandtotalClassMax_" + id));
-    tr.appendChild(getTd("totalColStdDev", "GrandtotalClassStdDev_" + id));
-    return tr;
-  }
-
-  const parseFloatOrZero = (value) => {
-    const parsedValue = parseFloat(value);
-    return isNaN(parsedValue) ? 0 : parsedValue;
-  }
-
-  const checkBestOff = (section, weightage) => {
-    const calculationRows = section.querySelectorAll(`.calculationrow`);
-    let weightsOfAssessments = 0;
-    let count = 0;
-    for (let row of calculationRows) {
-      const weightageOfAssessment = parseFloatOrZero(row.querySelector('.weightage').textContent);
-      weightsOfAssessments += weightageOfAssessment;
-
-      if (weightage < weightsOfAssessments) {
-        return count;
-      }
-      count++;
-    }
-    return count;
-  }
-
-  const reorderCalculationRows = (section, bestOff) => {
-    const sectionArray = Array.from(section.querySelectorAll(`.calculationrow`));
-    sectionArray.sort((a, b) => {
-      const aObtained = parseFloatOrZero(a.querySelector('.ObtMarks').textContent);
-      const bObtained = parseFloatOrZero(b.querySelector('.ObtMarks').textContent);
-      return bObtained - aObtained;
-    });
-    return sectionArray.slice(0, bestOff);
-  }
-
-  async function set_marks(courseId, id) {
-    const course = document.getElementById(courseId);
-    const sections = course.querySelectorAll(`div[id^="${courseId}"]:not([id$="Grand_Total_Marks"])`);
-
-    let globalWeightage = 0;
-    let globalObtained = 0;
-    let globalAverage = 0;
-    let globalMinimum = 0;
-    let globalMaximum = 0;
-    
-    for (let section of sections) {
-      const totalRow = section.querySelector(`.totalColumn_${id}`);
-      const localWeightage = parseFloat(totalRow.querySelector('.totalColweightage').textContent);
-      const localObtained = parseFloat(totalRow.querySelector('.totalColObtMarks').textContent);
-
-      globalWeightage += localWeightage;
-      globalObtained += localObtained;
-
-      // Check if there are any best off marks
-      const bestOff = checkBestOff(section, localWeightage);
-      const calculationRows = reorderCalculationRows(section, bestOff);
-
-      for (let row of calculationRows) {
-        const weightage = parseFloatOrZero(row.querySelector('.weightage').textContent);
-        const obtained = parseFloatOrZero(row.querySelector('.ObtMarks').textContent);
-        const total = parseFloatOrZero(row.querySelector('.GrandTotal').textContent);
-        const average = parseFloatOrZero(row.querySelector('.AverageMarks').textContent);
-        const minimum = parseFloatOrZero(row.querySelector('.MinMarks').textContent);
-        const maximum = parseFloatOrZero(row.querySelector('.MaxMarks').textContent);
-
-        globalAverage += average * (weightage / total);
-        globalMinimum += minimum * (weightage / total);
-        globalMaximum += maximum * (weightage / total);
-      }
-    }
-
-    document.getElementById(`GrandtotalColMarks_${id}`).textContent = globalWeightage.toFixed(2);
-    document.getElementById(`GrandtotalObtMarks_${id}`).textContent = globalObtained.toFixed(2);
-    document.getElementById(`GrandtotalClassAvg_${id}`).textContent = globalAverage.toFixed(2);
-    document.getElementById(`GrandtotalClassMin_${id}`).textContent = globalMinimum.toFixed(2);
-    document.getElementById(`GrandtotalClassMax_${id}`).textContent = globalMaximum.toFixed(2);
-  }
-
-  const courses = document.querySelectorAll(`div[class*='tab-pane']`); // Get all courses
-
-  for (let i = 0; i < courses.length; i++) {
-    const courseId = courses[i].id;
-    const button = courses[i].querySelector(`button[onclick*="ftn_calculateMarks"]`);
-    if (button) {
-      const id = parseInt(button.getAttribute('onclick').substring(20, 24));
-      const newTr = getTr(id);
-      courses[i].querySelector(`div[id=${courses[i].id}-Grand_Total_Marks]`).querySelector('tbody').innerHTML = '';
-      courses[i].querySelector(`div[id=${courses[i].id}-Grand_Total_Marks]`).querySelector('tbody').appendChild(newTr);
-      set_marks(courseId, id);
-    }
-  }
-}
-
-async function feedbackMainFunction(input) {
-  if (!window.location.href.includes("Student/FeedBackQuestions")) {
-    alert("Please Open Feedback Page of a Specific Course First");
-    return;
-  }
-
-  function selectSpecificRadio(element, input) {
-    const radioButtonsSpan = element.getElementsByClassName('m-list-timeline__time');
-    for (let i = 0; i < radioButtonsSpan.length; i++) {
-        if (radioButtonsSpan[i].textContent.trim() === input) {
-            const radioButton = radioButtonsSpan[i].querySelector('input[type="radio"]');
-            radioButton.checked = true;
-            break;
+    for (const cell of row.querySelectorAll("td, th")) {
+      const nums = cell.textContent.match(/\b(\d{1,3}(?:,\d{3})+|\d{4,6})\b/g);
+      if (!nums) continue;
+      for (const raw of nums) {
+        const val = parseInt(raw.replace(/,/g, ""), 10);
+        if (val >= 3000 && val <= 100000) {
+          if (matchesProgramRow) return val;
+          if (fallbackVal === null) fallbackVal = val;
         }
+      }
     }
   }
-  
-  function selectSpecificFeedback(input) {
-    const questions = document.getElementsByClassName('m-list-timeline__item');
-    Array.from(questions).forEach(question => {
-        selectSpecificRadio(question, input);
+  return fallbackVal;
+}
+
+let statusTimer = null;
+
+function setStatus(message, type = "info") {
+  const banner = document.getElementById("status-banner");
+  if (!banner) return;
+  clearTimeout(statusTimer);
+  banner.textContent = message;
+  banner.className = message ? `status status--${type}` : "status";
+  if (message && type !== "err") {
+    statusTimer = setTimeout(() => {
+      banner.textContent = "";
+      banner.className = "status";
+    }, 3500);
+  }
+}
+
+let activeFlexTab = null;
+
+/** Parsed URL if the tab is on FlexStudent, otherwise null. */
+function flexUrl(tab) {
+  try {
+    const url = new URL(tab.url);
+    return url.hostname === "flexstudent.nu.edu.pk" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+async function getFlexTab() {
+  if (activeFlexTab) return activeFlexTab;
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id || !tab.url) {
+    setStatus("Open the FlexStudent website first.", "err");
+    return null;
+  }
+  const url = flexUrl(tab);
+  if (!url) {
+    setStatus("Open flexstudent.nu.edu.pk first.", "err");
+    return null;
+  }
+  activeFlexTab = { tab, url };
+  return activeFlexTab;
+}
+
+async function sendToFlexTab(tabId, payload) {
+  try {
+    return await chrome.tabs.sendMessage(tabId, payload);
+  } catch {
+    // Lazy fallback only when tab was open before extension install/reload
+    await Promise.all([
+      chrome.scripting.insertCSS({ target: { tabId }, files: ["shared.css", "styles.css"] }),
+      chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] })
+    ]);
+    return await chrome.tabs.sendMessage(tabId, payload);
+  }
+}
+
+let feePromise = null;
+
+async function fetchFeePerCredit(forceRefresh = false, prefetched = null) {
+  const { feeCache, degreeHint } = prefetched || await chrome.storage.local.get(["feeCache", "degreeHint"]);
+  const hint = degreeHint || "BS";
+  const isFresh = feeCache && feeCache.degreeHint === hint && (Date.now() - feeCache.updatedAt < FEE_TTL_MS);
+
+  if (!forceRefresh && isFresh) {
+    return feeCache;
+  }
+
+  try {
+    const resp = await fetch(FEE_URL, { signal: AbortSignal.timeout(5000) });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const html = await resp.text();
+    const parsed = parseFeeFromHtml(html, hint);
+    if (!parsed) throw new Error("Fee cell not found");
+
+    const nextCache = { feePerCredit: parsed, degreeHint: hint, updatedAt: Date.now(), source: "nu.edu.pk" };
+    await chrome.storage.local.set({ feeCache: nextCache });
+    return nextCache;
+  } catch {
+    if (feeCache?.feePerCredit) {
+      return { ...feeCache, stale: true };
+    }
+    return { feePerCredit: DEFAULT_FEE, updatedAt: null, source: "default", stale: true };
+  }
+}
+
+async function getFeePerCredit(forceRefresh = false, prefetched = null) {
+  if (forceRefresh) return fetchFeePerCredit(true, prefetched);
+  if (!feePromise) {
+    feePromise = fetchFeePerCredit(false, prefetched).finally(() => { feePromise = null; });
+  }
+  return feePromise;
+}
+
+function renderFeeMeta(info) {
+  const el = document.getElementById("fee-meta");
+  if (!el) return;
+  const dateStr = info.updatedAt ? new Date(info.updatedAt).toLocaleDateString() : "default";
+  const srcLabel = info.stale ? `${info.source} · cached` : info.source;
+  el.textContent = `Rs. ${info.feePerCredit.toLocaleString()} / cr · ${srcLabel} (${dateStr})`;
+}
+
+let currentFeeInfo = null;
+
+const ROUTE_ACTIONS = {
+  "grand-marks": "runMarks",
+  "attendance-overview": "runAttendance",
+  "gpa-calculator": "runGpa"
+};
+
+function syncAutoState(autoOn) {
+  document.body.dataset.auto = autoOn ? "on" : "off";
+  const activeBtn = document.querySelector(".section--active button[data-manual-label]");
+  if (activeBtn) {
+    activeBtn.textContent = autoOn ? "Re-run" : activeBtn.dataset.manualLabel;
+  }
+}
+
+async function runTool(formId) {
+  if (formId === "fee-calc") {
+    currentFeeInfo ||= await getFeePerCredit();
+    renderFeeMeta(currentFeeInfo);
+    dispatchAction("runFee", { feePerCredit: currentFeeInfo.feePerCredit });
+  } else if (ROUTE_ACTIONS[formId]) {
+    dispatchAction(ROUTE_ACTIONS[formId]);
+  }
+}
+
+async function initPopup() {
+  const [{ autoEnhance, feeCache, degreeHint }, [tab]] = await Promise.all([
+    chrome.storage.local.get(["autoEnhance", "feeCache", "degreeHint"]),
+    chrome.tabs.query({ active: true, currentWindow: true })
+  ]);
+
+  const initialAuto = autoEnhance !== false;
+  const toggle = document.getElementById("auto-enhance-toggle");
+  if (toggle) {
+    toggle.checked = initialAuto;
+    toggle.addEventListener("change", async () => {
+      const enabled = toggle.checked;
+      chrome.storage.local.set({ autoEnhance: enabled });
+      syncAutoState(enabled);
+      setStatus(`Auto-run ${enabled ? "enabled" : "disabled"}.`, "ok");
+
+      if (enabled && activeFlexTab) {
+        runTool(document.querySelector(".section--active[data-route]")?.id);
+      }
     });
   }
-  
-  function selectRandomFeedback() {
-    const questions = document.getElementsByClassName('m-list-timeline__item');
-    Array.from(questions).forEach(question => {
-        const radioButtonsSpan = question.getElementsByClassName('m-list-timeline__time');
-        const randomIndex = Math.floor(Math.random() * radioButtonsSpan.length);
-        const radioButton = radioButtonsSpan[randomIndex].querySelector('input[type="radio"]');
-        radioButton.checked = true;
-    });
+
+  renderFeeMeta(feeCache?.feePerCredit ? feeCache : { feePerCredit: DEFAULT_FEE, updatedAt: null, source: "default", stale: true });
+  if (feeCache?.feePerCredit) currentFeeInfo = feeCache;
+
+  let onFlex = false;
+  let onStudyPlan = false;
+  const url = tab?.id ? flexUrl(tab) : null;
+  const path = url?.pathname.toLowerCase();
+  if (url && !/\/login\b/i.test(path)) {
+    onFlex = true;
+    onStudyPlan = path.includes("/student/tentativestudyplan");
+    activeFlexTab = { tab, url };
+    for (const sec of document.querySelectorAll("[data-route]")) {
+      const routes = sec.dataset.route.split(",").map((r) => r.trim().toLowerCase());
+      if (routes.some((r) => path.includes(r))) {
+        sec.classList.add("section--active");
+      }
+    }
+  }
+  if (!onFlex) {
+    document.body.dataset.site = "offsite";
   }
 
-  input === "Randomize" ? selectRandomFeedback() : selectSpecificFeedback(input);
-} 
-
-async function calculatorMainFunction() {
-  if (!window.location.href.includes("Student/Transcript")) {
-    alert("Please Open Transcript Page first");
-    return;
+  const otherCount = document.querySelectorAll(".section[data-route]:not(.section--active)").length;
+  const otherBtn = document.getElementById("other-pages-btn");
+  if (otherBtn) {
+    otherBtn.textContent = `Jump to another page (${otherCount})`;
   }
+  document.body.dataset.otherOpen = "false";
+  syncAutoState(initialAuto);
+  document.body.dataset.ready = "true";
 
-  const getSelect = (currGrade) => {
-    return `<select>
-      <option value="-1">-</option>
-      <option value="4" ${currGrade == 'A+' || currGrade == 'A' ? 'selected' : ''}>A/A+</option>
-      <option value="3.67" ${currGrade == 'A-' ? 'selected' : ''}>A-</option>
-      <option value="3.33" ${currGrade == 'B+' ? 'selected' : ''}>B+</option>
-      <option value="3" ${currGrade == 'B' ? 'selected' : ''}>B</option>
-      <option value="2.67" ${currGrade == 'B-' ? 'selected' : ''}>B-</option>
-      <option value="2.33" ${currGrade == 'C+' ? 'selected' : ''}>C+</option>
-      <option value="2" ${currGrade == 'C' ? 'selected' : ''}>C</option>
-      <option value="1.67" ${currGrade == 'C-' ? 'selected' : ''}>C-</option>
-      <option value="1.33" ${currGrade == 'D+' ? 'selected' : ''}>D+</option>
-      <option value="1" ${currGrade == 'D' ? 'selected' : ''}>D</option>
-      <option value="0" ${currGrade == 'F' ? 'selected' : ''}>F</option>
-      <option value="-2" ${currGrade == 'S' ? 'selected' : ''}>S</option>
-      <option value="-3" ${currGrade == 'U' ? 'selected' : ''}>U</option>
-    </select>`;
+  if (onStudyPlan) {
+    currentFeeInfo = await getFeePerCredit(false, { feeCache, degreeHint });
+    renderFeeMeta(currentFeeInfo);
   }
+}
 
-  const getSUcredithours = () => {
-    return Array.from(document.getElementsByTagName('td'))
-        .filter((td) => td.innerText == 'S' || td.innerText == 'U')
-        .reduce((total, curr) => total + parseInt(curr.previousElementSibling.innerText), 0);
+async function dispatchAction(action, extra = {}) {
+  const ctx = await getFlexTab();
+  if (!ctx) return;
+  try {
+    const res = await sendToFlexTab(ctx.tab.id, { action, ...extra });
+    if (res?.message) setStatus(res.message, res.ok ? "ok" : "err");
+  } catch (err) {
+    setStatus(`Failed: ${err.message}`, "err");
   }
+}
 
-  let semesters = document.getElementsByClassName("col-md-6");
-  let lastSemester = semesters[semesters.length - 1];
-  let spans = lastSemester.querySelectorAll("span");
-  
-  let cgpa = 0;
-  let cgpaelem = spans[2];
-  let sgpaelem = spans[3];
+if (typeof document !== "undefined") {
+  document.addEventListener("DOMContentLoaded", initPopup);
 
-  let crEarned = 0;
+  document.getElementById("other-pages-btn")?.addEventListener("click", (e) => {
+    const next = document.body.dataset.otherOpen !== "true";
+    document.body.dataset.otherOpen = String(next);
+    e.currentTarget.setAttribute("aria-expanded", String(next));
+  });
 
-  if(semesters.length > 1){
-    let secondLastSemester = semesters[semesters.length - 2];
-    crEarned = parseInt(secondLastSemester.querySelectorAll("span")[1].innerText.split(':')[1]);
-    cgpa = parseFloat(secondLastSemester.querySelectorAll("span")[2].innerText.split(':')[1]);
-  }
- 
-  let rows = lastSemester.querySelectorAll('tbody > tr');
+  document.querySelector(".tools-list")?.addEventListener("click", async (e) => {
+    const inactive = e.target.closest(".section[data-route]:not(.section--active)");
+    if (!inactive || !activeFlexTab) return;
+    const routes = inactive.dataset.route.split(",").map((r) => r.trim()).filter(Boolean);
 
-  for (let row of rows) {
-    const gradeCell = row.querySelectorAll('td.text-center')[1];
-    const currentGradeText = gradeCell.innerText.trim();
-    gradeCell.innerHTML = getSelect(currentGradeText);
-  }
-
-  const getCorrespondingCreditHours = (selectelem) => parseInt(selectelem.parentElement.previousElementSibling.innerText);
-
-    const handleSelectChange = (e) => {
-    let selects = document.getElementsByTagName("select");
-    let totalCreditHours = 0;
-    let totalGradePoints = 0;
-
-    // Collect all courses from all semesters
-    const allCourses = [];
-    for (let i = 0; i < semesters.length; i++) {
-      let semesterRows = semesters[i].querySelectorAll("tbody > tr");
-      for (let row of semesterRows) {
-        const courseName = row.querySelector("td:nth-child(2)").innerText.trim();
-        const creditHours = parseInt(row.querySelector("td:nth-child(4)").innerText);
-        const gradeCell = row.querySelector("td:nth-child(5)");
-        let gradeValue = -1;
-
-        // Check if the grade cell contains a select element (for current semester)
-        if (gradeCell.querySelector("select")) {
-          gradeValue = parseFloat(gradeCell.querySelector("select").value);
-        } else {
-          // For previous semesters, parse the existing grade text
-          const gradeText = gradeCell.innerText.trim();
-          switch (gradeText) {
-            case "A+":
-            case "A":
-              gradeValue = 4;
-              break;
-            case "A-":
-              gradeValue = 3.67;
-              break;
-            case "B+":
-              gradeValue = 3.33;
-              break;
-            case "B":
-              gradeValue = 3;
-              break;
-            case "B-":
-              gradeValue = 2.67;
-              break;
-            case "C+":
-              gradeValue = 2.33;
-              break;
-            case "C":
-              gradeValue = 2;
-              break;
-            case "C-":
-              gradeValue = 1.67;
-              break;
-            case "D+":
-              gradeValue = 1.33;
-              break;
-            case "D":
-              gradeValue = 1;
-              break;
-            case "F":
-              gradeValue = 0;
-              break;
-            case "S":
-              gradeValue = -2;
-              break;
-            case "U":
-              gradeValue = -3;
-              break;
-            default:
-              gradeValue = -1; // Handle cases where grade is not a standard letter grade
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId: activeFlexTab.tab.id },
+        args: [routes],
+        func: (targetRoutes) => {
+          const normalized = targetRoutes.map((r) => r.toLowerCase().replace(/\/+$/, ""));
+          const sel = targetRoutes.map((r) => `a[href*="${r}" i]`).join(",");
+          for (const link of document.querySelectorAll(sel)) {
+            try {
+              const parsed = new URL(link.href, window.location.origin);
+              if (parsed.origin !== window.location.origin) continue;
+              const linkPath = parsed.pathname.toLowerCase().replace(/\/+$/, "");
+              if (normalized.includes(linkPath)) {
+                link.click();
+                return;
+              }
+            } catch {}
           }
+
+          const fallback = new URL(targetRoutes[0], window.location.origin);
+          const semMatch = window.location.search.match(/(?:^|[?&])semid=([^&]+)/i);
+          if (semMatch && !fallback.searchParams.has("semid")) {
+            fallback.searchParams.set("semid", decodeURIComponent(semMatch[1]));
+          }
+          window.location.assign(fallback.href);
         }
-
-        if (gradeValue !== -1 && gradeValue !== -2 && gradeValue !== -3) {
-          allCourses.push({ name: courseName, creditHours: creditHours, gradeValue: gradeValue });
-        }
-      }
+      });
+    } catch {
+      chrome.tabs.update(activeFlexTab.tab.id, { url: `https://flexstudent.nu.edu.pk${routes[0]}` });
     }
+    window.close();
+  });
 
-    // Determine the latest grade for each course (overwrite as we go)
-    const courseLatestGrades = {};
-    for (const course of allCourses) {
-      courseLatestGrades[course.name] = course;
+  for (const id of [...Object.keys(ROUTE_ACTIONS), "fee-calc"]) {
+    document.getElementById(id)?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      runTool(id);
+    });
+  }
+
+  document.getElementById("refresh-fee-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.classList.add("is-loading");
+    setStatus("Fetching latest fee from nu.edu.pk...", "info");
+    try {
+      const info = await getFeePerCredit(true);
+      currentFeeInfo = info;
+      renderFeeMeta(info);
+      setStatus(info.stale ? "Offline — using cached/default fee rate." : `Updated rate: Rs. ${info.feePerCredit.toLocaleString()}/cr.`, info.stale ? "err" : "ok");
+    } finally {
+      btn.classList.remove("is-loading");
+      btn.disabled = false;
     }
+  });
 
-    // Calculate total credit hours and grade points based on latest grades only
-    let finalTotalCreditHours = 0;
-    let finalTotalGradePoints = 0;
-    for (const courseName in courseLatestGrades) {
-      const course = courseLatestGrades[courseName];
-      finalTotalCreditHours += course.creditHours;
-      finalTotalGradePoints += course.creditHours * course.gradeValue;
-    }
+  document.getElementById("admit-card")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ctx = await getFlexTab();
+    if (!ctx) return;
 
-    // Update the displayed grades for the current semester
-    for (let select of selects) {
-      if (select.value != -1 && select.value != -2 && select.value != -3) {
-        select.parentElement.nextElementSibling.innerText = select.value;
-        select.parentElement.nextElementSibling.style.fontWeight = 'bold';
-      } else if (select.value == -2) {
-        select.parentElement.nextElementSibling.innerText = 'S';
-        select.parentElement.nextElementSibling.style.fontWeight = 'normal';
-      } else if (select.value == -3) {
-        select.parentElement.nextElementSibling.innerText = 'U';
-        select.parentElement.nextElementSibling.style.fontWeight = 'normal';
-      } else {
-        select.parentElement.nextElementSibling.innerText = '-';
-        select.parentElement.nextElementSibling.style.fontWeight = 'normal';
-      }
-    }
-
-    if (finalTotalCreditHours === 0) {
-      cgpaelem.innerHTML = `CGPA: ${cgpa.toFixed(2)}`;
-      sgpaelem.innerHTML = `SGPA: 0`;
+    const val = document.getElementById("admit-card-radio")?.value;
+    if (!["Sessional-I", "Sessional-II", "Final"].includes(val)) {
+      setStatus("Select a valid exam term.", "err");
       return;
     }
 
-    // Calculate SGPA for current semester only
-    for (let select of selects) {
-      if (select.value != -1 && select.value != -2 && select.value != -3) {
-        totalCreditHours += getCorrespondingCreditHours(select);
-        totalGradePoints += parseFloat(getCorrespondingCreditHours(select)) * parseFloat(select.value);
-      }
+    const btn = document.getElementById("admit-card-btn");
+    const origText = btn?.textContent || "Download Admit Card";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Downloading...";
     }
-
-    const calculatedSGPA = totalCreditHours > 0 ? totalGradePoints / totalCreditHours : 0;
-    const calculatedCGPA = finalTotalGradePoints / finalTotalCreditHours; // CGPA is based on highest grades across all semesters
-
-    cgpaelem.innerHTML = `CGPA: ${calculatedCGPA.toFixed(2)}`;
-    sgpaelem.innerHTML = `SGPA: ${calculatedSGPA.toFixed(2)}`;
-
-    // set cgpaelem and sgpaelem to bold
-    cgpaelem.style.fontWeight = 'bold';
-    sgpaelem.style.fontWeight = 'bold';
-  }
-
-  // add event listener to all select elements
-  Array.from(document.getElementsByTagName('select')).forEach((select) => {
-    select.addEventListener('change', handleSelectChange)
-  });
-
-  handleSelectChange();
-}
-
-async function DarkModeMainFunction(enable) {
-  const topLeftDivId = "jugadu-top-left-overlay";
-
-  if (!document.getElementById("jugadu-dark-style")) {
-    const style = document.createElement("style");
-    style.id = "jugadu-dark-style";
-    style.textContent = `
-      body.jugadu-dark-mode,
-      body.jugadu-dark-mode div,
-      body.jugadu-dark-mode section,
-      body.jugadu-dark-mode header,
-      body.jugadu-dark-mode main,
-      body.jugadu-dark-mode footer,
-      body.jugadu-dark-mode table,
-      body.jugadu-dark-mode tbody,
-      body.jugadu-dark-mode tr,
-      body.jugadu-dark-mode td,
-      body.jugadu-dark-mode th,
-      body.jugadu-dark-mode input,
-      body.jugadu-dark-mode select,
-      body.jugadu-dark-mode textarea,
-      body.jugadu-dark-mode .card,
-      body.jugadu-dark-mode .panel,
-      body.jugadu-dark-mode .panel-body {
-        background-color: #121212 !important;
-        color: #e0e0e0 !important;
-        border-color: #333 !important;
-      }
-
-      body.jugadu-dark-mode a { color: #bb86fc !important; }
-      body.jugadu-dark-mode .btn { background-color: #333 !important; color: #fff !important; }
-    `;
-    document.head.appendChild(style);
-  }
-
-  if (enable === true) {
-    document.body.classList.add("jugadu-dark-mode");
-
-    if (!document.getElementById(topLeftDivId)) {
-      const topLeftDiv = document.createElement('div');
-      topLeftDiv.id = topLeftDivId;
-      topLeftDiv.style.position = 'fixed';
-      topLeftDiv.style.top = '0';
-      topLeftDiv.style.left = '0';
-      topLeftDiv.style.width = '300px';
-      topLeftDiv.style.height = '80px';
-      topLeftDiv.style.backgroundColor = '#000';
-      topLeftDiv.style.zIndex = '9999';
-      topLeftDiv.style.pointerEvents = 'none';
-      document.body.appendChild(topLeftDiv);
-    }
-
-  } else if (enable === false) {
-    document.body.classList.remove("jugadu-dark-mode");
-
-    const overlay = document.getElementById(topLeftDivId);
-    if (overlay) overlay.remove();
-
-  } else {
-    const isDark = document.body.classList.toggle("jugadu-dark-mode");
-
-    if (isDark) {
-      if (!document.getElementById(topLeftDivId)) {
-        const topLeftDiv = document.createElement('div');
-        topLeftDiv.id = topLeftDivId;
-        topLeftDiv.style.position = 'fixed';
-        topLeftDiv.style.top = '0';
-        topLeftDiv.style.left = '0';
-        topLeftDiv.style.width = '300px';
-        topLeftDiv.style.height = '80px';
-        topLeftDiv.style.backgroundColor = '#000';
-        topLeftDiv.style.zIndex = '9999';
-        topLeftDiv.style.pointerEvents = 'none';
-        document.body.appendChild(topLeftDiv);
-      }
-    } else {
-      const overlay = document.getElementById(topLeftDivId);
-      if (overlay) overlay.remove();
-    }
-  }
-}
-
-// async function getFeePerCreditFromPage() {
-//   try {
-//     const response = await fetch("https://www.nu.edu.pk/Admissions/FeeStructure");
-//     const htmlText = await response.text();
-//     const parser = new DOMParser();
-//     const doc = parser.parseFromString(htmlText, "text/html");
-
-//     const feeCell = doc.querySelector("#page-wrapper > div > div > div:nth-child(3) > div > div > div:nth-child(1) > div:nth-child(7) > table > tbody > tr:nth-child(1) > td.text-center");
-//     if (!feeCell) throw new Error("Fee cell not found");
-
-//     const feeText = feeCell.textContent.trim().replace(/[^\d]/g, ""); 
-//     return Number(feeText);
-//   } catch (err) {
-//     console.error("Failed to get Fee per Credit:", err);
-//     return 11000; // currently
-//   }
-// }
-
-async function feeCalculatorMainFunction() {
-  if (!window.location.href.includes("flexstudent.nu.edu.pk/Student/TentativeStudyPlan")) {
-    alert("Please Open Tentative Study Plan Page first");
-    return;
-  }
-
-  // const FEE_PER_CREDIT = await getFeePerCreditFromPage(); 
-  const FEE_PER_CREDIT = 11000; // hardcoded for now, will discuss whats right later
-
-  const semesterHeadings = Array.from(document.querySelectorAll("h4, h5, h3, div, span"))
-    .filter(el => el.innerText?.trim().startsWith("Semester No."));
-
-  if (semesterHeadings.length === 0) {
-    alert("Could not detect semester headings.");
-    return;
-  }
-
-  semesterHeadings.forEach(heading => {
-    if (heading.dataset.feeInjected) return;
-
-    let table = heading.nextElementSibling;
-    while (table && table.tagName !== "TABLE") {
-      table = table.nextElementSibling;
-    }
-    if (!table) return;
-
-    let semesterCredits = 0;
-    const rows = table.querySelectorAll("tbody tr");
-
-    rows.forEach(row => {
-      const cells = row.querySelectorAll("td");
-      if (cells.length < 4) return;
-
-      const credits = Number(cells[2].innerText.trim());
-      const type = cells[3].innerText.trim().toLowerCase();
-
-      if (type === "non credit") return;
-      if (!isNaN(credits)) semesterCredits += credits;
-    });
-
-    const semesterFee = semesterCredits * FEE_PER_CREDIT;
-
-    const feeSpan = document.createElement("span");
-    feeSpan.innerText = ` — Fee: Rs. ${semesterFee.toLocaleString()}`;
-    feeSpan.style.marginLeft = "10px";
-    feeSpan.style.fontWeight = "600";
-    feeSpan.style.color = "#0ccccc";
-
-    heading.appendChild(feeSpan);
-    heading.dataset.feeInjected = "true";
-  });
-}
-
-
-async function handleAdmitCardSubmit(event) {
-  let [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  let url;
-  if (tab?.url) {
+    setStatus(`Downloading ${val} admit card...`, "info");
     try {
-      url = new URL(tab.url);
-      if (url.hostname !== "flexstudent.nu.edu.pk") {
-        alert("Please open the FlexStudent website first.");
-        return;
+      const [result] = await chrome.scripting.executeScript({
+        target: { tabId: ctx.tab.id },
+        args: [val],
+        func: async (cardType) => {
+          const resp = await fetch(`/Student/AdmitCardByRollNo?cardtype=${cardType}&type=pdf`, {
+            method: "POST",
+            credentials: "same-origin"
+          });
+          const ct = resp.headers.get("content-type") || "";
+          if (!resp.ok || (!ct.includes("pdf") && !ct.includes("octet-stream"))) {
+            return { ok: false, message: "Admit card not available yet or blocked." };
+          }
+          const blob = await resp.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `Admit_Card_${cardType}.pdf`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          return { ok: true, message: `Downloaded ${cardType} admit card.` };
+        }
+      });
+      const res = result?.result;
+      if (res?.message) setStatus(res.message, res.ok ? "ok" : "err");
+    } catch (err) {
+      setStatus(`Download failed: ${err.message}`, "err");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
       }
-    } catch {}
-  }
+    }
+  });
 
-  const input = document.getElementById("admit-card-radio");
-  if (!input) {
-    alert("Please select an option first.");
-    return;
-  }
-
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, function: admitCardMainFunction, args: [input.value] });
+  let confirmTimer = null;
+  document.getElementById("feedback-form")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const input = document.querySelector('input[name="feedback-radio"]:checked');
+    if (!input) {
+      setStatus("Select a feedback option first.", "err");
+      return;
+    }
+    const btn = e.currentTarget.querySelector('button[type="submit"]');
+    const isBulk = activeFlexTab?.url.pathname.toLowerCase().includes("coursefeedback");
+    if (isBulk && btn && btn.dataset.confirmOpt !== input.value) {
+      clearTimeout(confirmTimer);
+      btn.dataset.confirmOpt = input.value;
+      btn.textContent = "Confirm: Submit All Pending?";
+      setStatus(`Click again to submit "${input.value}" for all pending courses.`, "info");
+      confirmTimer = setTimeout(() => {
+        delete btn.dataset.confirmOpt;
+        btn.textContent = "Fill Feedback";
+      }, 4000);
+      return;
+    }
+    if (btn) {
+      clearTimeout(confirmTimer);
+      delete btn.dataset.confirmOpt;
+      btn.textContent = "Fill Feedback";
+    }
+    dispatchAction("runFeedback", { option: input.value });
+  });
 }
 
-async function admitCardMainFunction(inputValue) {
-  if (!(inputValue === "Sessional-I" || inputValue === "Sessional-II" || inputValue === "Final")) {
-    return;
-  }
-  const resp = await fetch(`https://flexstudent.nu.edu.pk/Student/AdmitCardByRollNo?cardtype=${inputValue}&type=pdf`, { 
-    method: 'POST'
-  });
-  const blob = await resp.blob();
-  const url = URL.createObjectURL(blob); 
-
-  let a = document.createElement('a');
-  a.href = url;
-  a.download = `Admit_Card_${inputValue}.pdf`;
-  a.click();
-  URL.revokeObjectURL(url);
+if (typeof module !== "undefined") {
+  module.exports = { parseFeeFromHtml };
 }

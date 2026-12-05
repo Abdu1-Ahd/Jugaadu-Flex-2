@@ -1,0 +1,179 @@
+/* Jugaadu Flex 3.0 — Shared Design Tokens & Primitives */
+
+:root {
+  --jf-bg: #f8fafc;
+  --jf-surface: #ffffff;
+  --jf-ink: #0f172a;
+  --jf-muted: #475569;
+  --jf-border: #e2e8f0;
+  --jf-border-strong: #cbd5e1;
+  --jf-accent: #1e3a8a;
+  --jf-accent-hover: #1e40af;
+  --jf-accent-soft: #eff6ff;
+  --jf-accent-border: #bfdbfe;
+  --jf-ok: #15803d;
+  --jf-ok-bg: #dcfce7;
+  --jf-warn: #b45309;
+  --jf-warn-bg: #fef3c7;
+  --jf-err: #b91c1c;
+  --jf-err-bg: #fee2e2;
+  --jf-radius: 6px;
+  --jf-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.jf-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.jf-card {
+  contain: layout style;
+  border: 1px solid var(--jf-border);
+  border-left: 3px solid var(--jf-accent);
+  border-radius: var(--jf-radius);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  background: var(--jf-surface);
+  color: var(--jf-ink);
+}
+
+.jf-card--warn {
+  border-left-color: var(--jf-warn);
+  background: #fffbeb;
+}
+
+.jf-card h5 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--jf-ink);
+}
+
+.jf-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  background: var(--jf-bg);
+  color: var(--jf-muted);
+  border: 1px solid var(--jf-border);
+}
+
+.jf-pill--accent {
+  background: var(--jf-accent-soft);
+  color: var(--jf-accent);
+  border-color: var(--jf-accent-border);
+}
+
+.jf-pill--ok {
+  background: var(--jf-ok-bg);
+  color: var(--jf-ok);
+  border-color: #bbf7d0;
+}
+
+.jf-pill--warn {
+  background: var(--jf-warn-bg);
+  color: var(--jf-warn);
+  border-color: #fde68a;
+}
+
+.jf-pill--err {
+  background: var(--jf-err-bg);
+  color: var(--jf-err);
+  border-color: #fecaca;
+}
+
+.jf-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 11px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border: 1px solid var(--jf-accent);
+  border-radius: var(--jf-radius);
+  background: var(--jf-accent);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.jf-btn:hover:not(:disabled) {
+  background: var(--jf-accent-hover);
+  border-color: var(--jf-accent-hover);
+}
+
+.jf-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.jf-btn:focus-visible {
+  outline: 2px solid var(--jf-accent);
+  outline-offset: 2px;
+}
+
+.jf-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.jf-btn--secondary {
+  background: var(--jf-surface);
+  color: var(--jf-ink);
+  border-color: var(--jf-border);
+}
+
+.jf-btn--secondary:hover:not(:disabled) {
+  background: var(--jf-bg);
+  border-color: var(--jf-border-strong);
+}
+
+.jf-btn[aria-pressed="true"] {
+  background: var(--jf-accent);
+  color: #ffffff;
+  border-color: var(--jf-accent);
+}
+
+@keyframes jf-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes jf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes jf-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .jf-card,
+  .jugadu-overview-card {
+    animation: jf-card-in 200ms var(--jf-ease-out) both;
+  }
+  .jf-btn {
+    transition: background-color 120ms ease, border-color 120ms ease, transform 80ms ease;
+  }
+  .jf-btn:not(.jf-btn--secondary):hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  .is-loading {
+    animation: jf-spin 650ms linear infinite;
+  }
+}

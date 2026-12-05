@@ -1,0 +1,289 @@
+/* Jugaadu Flex 3.0 — Portal-Specific Overrides & In-Page Layout */
+
+/* Portal-wide Layout Fixes */
+/* 1. Compact sidebar so all 15 links fit on 850px-tall screens */
+.m-aside-menu .m-menu__nav > .m-menu__item > .m-menu__link {
+  padding-top: 7px !important;
+  padding-bottom: 7px !important;
+}
+
+/* 2. Fix narrow-viewport (~800px) topbar overlapping .m-content */
+@media (max-width: 992px) {
+  .m-grid__item.m-grid__item--fluid.m-wrapper {
+    padding-top: 56px;
+  }
+}
+
+/* 3. Fix double-arrow #SemId select on Attendance & Marks */
+#SemId {
+  background-image: none !important;
+  padding-right: 8px;
+}
+
+/* 4. Fix Grade Report .tbl23 Fa/Sp badge clipping */
+#TranscriptDivision .tbl23 {
+  overflow: visible !important;
+}
+
+/* 5. Transcript Single-Column Toggle */
+.col-md-6 {
+  transition: max-width 180ms ease, flex-basis 180ms ease;
+}
+
+.jugadu-single-col .col-md-6 {
+  flex: 0 0 100% !important;
+  max-width: 100% !important;
+}
+
+/* Overview Section & Native-Matched Summary Tables */
+.jugadu-overview-card {
+  contain: layout style;
+  background: #ffffff;
+  border: 1px solid #ebedf2;
+  border-radius: 4px;
+  margin-bottom: 16px;
+}
+
+.jugadu-overview-card > .jugadu-overview-header {
+  background: #f7f7f7;
+  padding: 15px 36px;
+  border-bottom: 1px solid #ebedf2;
+}
+
+.jugadu-overview-toggle {
+  display: block;
+  font-family: inherit;
+  font-weight: 400;
+  font-size: 1rem;
+  color: #5867dd;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.jugadu-overview-card .jugadu-overview-toggle:hover,
+.jugadu-overview-card .jugadu-overview-toggle:focus-visible {
+  color: #384ad7;
+  text-decoration: underline !important;
+}
+
+.jugadu-overview-card .jugadu-overview-body {
+  contain: content;
+  padding: 14px 18px;
+}
+
+.jugadu-summary-table {
+  width: 100%;
+  margin-bottom: 0;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.jugadu-summary-table th,
+.jugadu-summary-table td {
+  text-align: center !important;
+  vertical-align: middle;
+}
+
+.jugadu-summary-table thead th {
+  background: #269ef4;
+  color: #ffffff;
+  border-color: #269ef4;
+  font-weight: 600;
+}
+
+.jugadu-att-table th,
+.jugadu-att-table td {
+  border-color: #269ef4 !important;
+  background: #ffffff;
+}
+
+.jugadu-row--warn td {
+  background: #fef2f2 !important;
+}
+
+.jugadu-grand-row td {
+  background: var(--jf-accent-soft) !important;
+  font-weight: 600;
+}
+
+/* Toolbars & Feedback Bar */
+.jugadu-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.jugadu-feedback-bar {
+  contain: layout style;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border: 1px solid var(--jf-border);
+  border-left: 3px solid var(--jf-accent);
+  border-radius: var(--jf-radius);
+  background: var(--jf-surface);
+  color: var(--jf-ink);
+}
+
+.jugadu-bulk-status {
+  margin-left: auto;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--jf-accent);
+}
+
+/* Study Plan Badges & Fee Span */
+.jugadu-badge {
+  margin-left: 6px;
+}
+
+.jugadu-fee-foot th,
+.jugadu-fee-foot td {
+  padding: 4px 8px;
+  font-weight: 400;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.jugadu-fee-foot th {
+  text-align: left;
+}
+
+.jugadu-fee-foot tr:first-child > * {
+  border-top: 2px solid #36a3f7;
+}
+
+.jugadu-fee-foot tr:last-child > * {
+  font-weight: 600;
+  border-top: 1px solid #ebedf2;
+}
+
+/* Grade Report Legend & Fee Totals Strip */
+.jugadu-legend-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 0.82rem;
+}
+
+.jugadu-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.jugadu-swatch--cyan { background: #06b6d4; }
+.jugadu-swatch--pink { background: #ec4899; }
+.jugadu-swatch--red { background: #ef4444; }
+
+.jugadu-metrics-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: baseline;
+  font-size: 0.88rem;
+}
+
+.jugadu-metric-label {
+  color: var(--jf-muted);
+  font-size: 0.78rem;
+  margin-right: 4px;
+}
+
+/* GPA Live Value */
+.jugadu-gpa-val {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.jugadu-select--edited {
+  border-color: var(--jf-accent) !important;
+  background-color: var(--jf-accent-soft) !important;
+  font-weight: 600;
+}
+
+/* Course Registration Filter */
+.jugadu-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.jugadu-filter-bar .form-control {
+  flex: 1;
+}
+
+.jugadu-filter-count {
+  font-size: 0.8rem;
+  color: var(--jf-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.jugadu-empty-msg {
+  padding: 12px;
+  text-align: center;
+  color: var(--jf-muted);
+  font-size: 0.86rem;
+  border: 1px dashed var(--jf-border);
+  border-radius: var(--jf-radius);
+  margin-bottom: 10px;
+}
+
+/* Challan Details Disclosure */
+.jugadu-details {
+  margin-top: 12px;
+  border: 1px solid var(--jf-border);
+  border-radius: var(--jf-radius);
+  padding: 8px 12px;
+  background: var(--jf-surface);
+}
+
+.jugadu-details > summary {
+  list-style: none;
+}
+
+.jugadu-details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--jf-ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 4px;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  transition: background-color 120ms ease;
+}
+
+.jugadu-details summary:hover {
+  background: var(--jf-bg);
+}
+
+.jugadu-details summary::before {
+  content: "▸";
+  display: inline-block;
+  transition: transform 150ms ease;
+}
+
+.jugadu-details[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.jugadu-details[open] > *:not(summary) {
+  animation: jf-card-in 150ms ease both;
+}
+
+.jugadu-feedback-bar .jf-btn[hidden] {
+  display: none;
+}
