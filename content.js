@@ -20,6 +20,16 @@ function extractCourseId(onclickAttr) {
   return match ? parseInt(match[1], 10) : null;
 }
 
+/** Extract `{course name}` from `{course code}-{course name} ({section})`. */
+function extractCourseName(rawTitle) {
+  const text = String(rawTitle || "").trim();
+  const dash = text.indexOf("-");
+  if (dash === -1) return "";
+  const paren = text.lastIndexOf("(");
+  const name = paren > dash ? text.slice(dash + 1, paren) : text.slice(dash + 1);
+  return name.trim();
+}
+
 function gradeTextToPoints(gradeText) {
   const key = String(gradeText || "").trim().toUpperCase();
   return Object.hasOwn(GRADE_MAP, key) ? GRADE_MAP[key] : -1;
@@ -253,7 +263,7 @@ function renderSummaryCard(host, id, titleText, headers, rows, opts = {}) {
 function buildTabLabelMap() {
   const map = new Map();
   for (const a of document.querySelectorAll('.nav-tabs a[href^="#"]')) {
-    map.set(a.getAttribute("href").slice(1), a.textContent.trim());
+    map.set(a.getAttribute("href").slice(1), a.getAttribute("title")?.trim() || a.textContent.trim());
   }
   return map;
 }
@@ -264,7 +274,6 @@ function runMarks() {
   }
 
   const courses = document.querySelectorAll("div.tab-pane");
-  const tabMap = buildTabLabelMap();
   const summaryRows = [];
 
   for (const courseEl of courses) {
@@ -331,7 +340,7 @@ function runMarks() {
       flashEl(tr);
     }
 
-    const courseLabel = tabMap.get(courseId) || courseId;
+    const courseLabel = extractCourseName(courseEl.querySelector("h5")?.textContent) || courseId;
     summaryRows.push([
       courseLabel,
       totals.globalObtained.toFixed(2),
@@ -366,7 +375,7 @@ function runAttendance() {
   }
 
   const panes = (document.querySelector(".m-content") || document).querySelectorAll("div.tab-pane");
-  const tabMap = buildTabLabelMap();
+  let tabMap;
   const rows = [];
 
   for (const pane of panes) {
@@ -374,7 +383,10 @@ function runAttendance() {
     const attRows = pane.querySelectorAll("tbody tr");
     if (!bar && attRows.length === 0) continue;
 
-    const courseLabel = tabMap.get(pane.id) || pane.id;
+    const courseLabel =
+      extractCourseName(pane.querySelector("h5")?.textContent) ||
+      (tabMap ??= buildTabLabelMap()).get(pane.id) ||
+      pane.id;
     const parsedRows = [];
     for (const tr of attRows) {
       const cells = tr.cells;
@@ -1149,6 +1161,7 @@ if (typeof module !== "undefined") {
     runBulkFeedback,
     parseFloatOrZero,
     extractCourseId,
+    extractCourseName,
     gradeTextToPoints,
     sortBestOffItems,
     computeMarksTotals,

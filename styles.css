@@ -84,6 +84,12 @@
   vertical-align: middle;
 }
 
+#jugadu-marks-summary .jugadu-summary-table td:first-child,
+#jugadu-attendance-summary .jugadu-summary-table td:first-child {
+  text-align: center !important;
+  padding-left: 3rem !important;
+}
+
 .jugadu-summary-table thead th {
   background: #269ef4;
   color: #ffffff;

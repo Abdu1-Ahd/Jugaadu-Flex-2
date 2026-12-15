@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const {
   parseFloatOrZero,
   extractCourseId,
+  extractCourseName,
   gradeTextToPoints,
   sortBestOffItems,
   computeMarksTotals,
@@ -46,6 +47,21 @@ test("extractCourseId parses quoted and unquoted 3, 4, and 5 digit IDs safely", 
   assert.equal(extractCourseId("ftn_calculateMarks(123, 1)"), 123);
   assert.equal(extractCourseId("ftn_calculateMarks(98765)"), 98765);
   assert.equal(extractCourseId("otherFn()"), null);
+});
+
+test("extractCourseName extracts course name only, preserving internal hyphens and guarding non-course headings", () => {
+  assert.equal(
+    extractCourseName("CS2009-Design and Analysis of Algorithms (BCS-5F)"),
+    "Design and Analysis of Algorithms"
+  );
+  assert.equal(
+    extractCourseName("CL3001-Computer Networks - Lab (BCS-5F)"),
+    "Computer Networks - Lab"
+  );
+  assert.equal(extractCourseName("  CS3001-Computer Networks  "), "Computer Networks");
+  assert.equal(extractCourseName("88.00%"), "");
+  assert.equal(extractCourseName(""), "");
+  assert.equal(extractCourseName(null), "");
 });
 
 test("sortBestOffItems sorts by percentage rather than raw obtained marks", () => {
