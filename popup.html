@@ -307,7 +307,7 @@
       outline-offset: 1px;
     }
     #admit-card-btn {
-      min-width: 152px;
+      width: 100%;
     }
     #refresh-fee-btn {
       padding: 6px 8px;
@@ -377,7 +377,7 @@
   <div class="offsite-banner" role="note">
     <div class="offsite-row">
       <span>Open FlexStudent to run page tools.</span>
-      <a class="jf-btn" href="https://flexstudent.nu.edu.pk" target="_blank" rel="noopener">Open ↗</a>
+      <a class="jf-btn" id="open-flex" href="https://flexstudent.nu.edu.pk" target="_blank" rel="noopener">Open ↗</a>
     </div>
     <details class="offsite-preview">
       <summary>Included tools</summary>
@@ -422,16 +422,11 @@
       <div id="fee-meta" class="fee-meta">Rate: loading...</div>
     </form>
 
-    <form id="admit-card" class="section">
+    <div id="admit-card" class="section">
       <div class="row-btn">
-        <select id="admit-card-radio" aria-label="Exam term">
-          <option value="Sessional-I" selected>Sessional 1</option>
-          <option value="Sessional-II">Sessional 2</option>
-          <option value="Final">Final</option>
-        </select>
-        <button type="submit" id="admit-card-btn" class="jf-btn">Download Admit Card</button>
+        <button type="button" id="admit-card-btn" class="jf-btn">Download Admit Card</button>
       </div>
-    </form>
+    </div>
 
     <form id="feedback-form" class="section" data-route="/Student/CourseFeedback,/Student/FeedBackQuestions">
       <div class="section-head">

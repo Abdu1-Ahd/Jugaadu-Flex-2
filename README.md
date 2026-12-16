@@ -112,7 +112,7 @@ Options: Strongly Agree, Agree, Uncertain, Dissatisfied, Strongly Disagree, Rand
 
 ### 🪪 Admit card
 
-From any FlexStudent page, pick **Sessional 1**, **Sessional 2** or **Final** in the popup and click **Download Admit Card**.
+From any FlexStudent page, click **Download Admit Card** in the popup (the Print Admit Card page also gets **Download PDF** and **Print** buttons). Flex issues one card for the active exam, saved as `<roll number>_AdmitCard.pdf`.
 
 ### 🧩 Small fixes
 

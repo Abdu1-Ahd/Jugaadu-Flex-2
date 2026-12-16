@@ -345,6 +345,8 @@ function runMarks() {
       courseLabel,
       totals.globalObtained.toFixed(2),
       totals.globalAverage.toFixed(2),
+      totals.globalMaximum.toFixed(2),
+      totals.globalMinimum.toFixed(2),
       totals.globalGradedWeightage.toFixed(2)
     ]);
   }
@@ -357,7 +359,7 @@ function runMarks() {
         host,
         "jugadu-marks-summary",
         "Overview",
-        ["Course", "Obtained", "Class Avg", "Graded Wt."],
+        ["Course", "Obtained", "Class Avg", "Max", "Min", "Graded Wt."],
         summaryRows
       );
     }
@@ -450,6 +452,89 @@ function buildGradeSelect(currGrade) {
     sel.appendChild(o);
   }
   return sel;
+}
+
+/** Pulls "Roll No: 24F-0727" out of a Home-page document (or its text). */
+function extractRollNo(docOrText) {
+  const text = typeof docOrText === "string" ? docOrText : docOrText?.body?.textContent || "";
+  return text.match(/Roll\s*No\.?\s*:?\s*(\d{2}[A-Z]-\d{4})/i)?.[1]?.toUpperCase() || null;
+}
+
+// Roll number lives only on the Home page: read it here, else cache, else fetch Home once.
+async function getRollNo() {
+  const here = extractRollNo(document);
+  if (here) {
+    chrome.storage?.local?.set({ rollNo: here });
+    return here;
+  }
+  const { rollNo } = (await chrome.storage?.local?.get("rollNo")) || {};
+  if (rollNo) return rollNo;
+  const home = Array.from(document.querySelectorAll("a")).find((a) => /^home$/i.test(a.textContent.trim()));
+  if (!home) return null;
+  try {
+    const doc = await fetchDoc(home.getAttribute("href"));
+    const fetched = extractRollNo(doc);
+    if (fetched) chrome.storage?.local?.set({ rollNo: fetched });
+    return fetched;
+  } catch {
+    return null;
+  }
+}
+
+// Flex issues one admit card (the active exam's) at this URL; it takes no term parameter.
+async function fetchAdmitCardBlob() {
+  const resp = await fetch("/Student/_AdmitCardByRollNoP", { credentials: "same-origin", signal: AbortSignal.timeout(30000) });
+  if (!resp.ok || !(resp.headers.get("content-type") || "").includes("pdf")) return null;
+  return resp.blob();
+}
+
+async function downloadAdmitCard() {
+  const blob = await fetchAdmitCardBlob();
+  if (!blob) return { ok: false, message: "No admit card available right now." };
+  const url = URL.createObjectURL(blob);
+  const a = el("a");
+  a.href = url;
+  a.download = `${(await getRollNo()) || "Student"}_AdmitCard.pdf`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return { ok: true, message: `Downloaded ${a.download}.` };
+}
+
+async function printAdmitCard() {
+  const blob = await fetchAdmitCardBlob();
+  if (!blob) return { ok: false, message: "No admit card available right now." };
+  const url = URL.createObjectURL(blob);
+  const frame = el("iframe");
+  frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+  frame.onload = () => {
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+    setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 60000);
+  };
+  frame.src = url;
+  document.body.appendChild(frame);
+  return { ok: true, message: "Opening print dialog..." };
+}
+
+function enhanceAdmitPage() {
+  const orig = document.getElementById("btnPrintAdmitCard");
+  if (!orig || document.getElementById("jugadu-admit-actions")) return;
+  const wrap = el("div", "jugadu-admit-actions");
+  wrap.id = "jugadu-admit-actions";
+  wrap.style.cssText = "display:flex;justify-content:center;gap:10px;margin-top:12px";
+  for (const [label, run] of [["Download PDF", downloadAdmitCard], ["Print", printAdmitCard]]) {
+    const btn = button(label);
+    btn.style.minWidth = "120px";
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      const res = await run().catch(() => ({ ok: false, message: "Admit card request failed." }));
+      btn.disabled = false;
+      btn.title = res.message;
+      if (!res.ok) alert(res.message);
+    });
+    wrap.appendChild(btn);
+  }
+  orig.after(wrap);
 }
 
 async function detectAndCacheDegreeHint() {
@@ -1097,6 +1182,7 @@ function enhanceFeeDetails() {
 var ROUTES = {
   "/": detectAndCacheDegreeHint,
   "/home": detectAndCacheDegreeHint,
+  "/student/printadmitcard": enhanceAdmitPage,
   "/student/studentmarks": runMarks,
   "/student/studentattendance": runAttendance,
   "/student/transcript": runGpa,
@@ -1114,6 +1200,7 @@ var MESSAGE_ACTIONS = {
   runAttendance: () => runAttendance(),
   runGpa: () => runGpa(),
   runFee: (msg) => runFee(msg.feePerCredit),
+  downloadAdmit: () => downloadAdmitCard(),
   runFeedback: (msg) => runBulkFeedback(msg.option)
 };
 
@@ -1128,6 +1215,15 @@ function matchRoute(path) {
 
 if (typeof chrome !== "undefined" && chrome.storage?.local && !globalThis.__jugaduFlexLoaded) {
   globalThis.__jugaduFlexLoaded = true;
+
+  // Keep-alive: re-request the current page so a sliding server timeout keeps resetting.
+  // Only works while this tab is open; a hard server limit still ends the session.
+  const keepAliveTimer = setInterval(async () => {
+    try {
+      const resp = await fetch(location.href, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(20000) });
+      if (resp.url.toLowerCase().includes("login")) clearInterval(keepAliveTimer); // already signed out
+    } catch {}
+  }, 10 * 60 * 1000);
 
   (async () => {
     const handler = matchRoute(window.location.pathname);
@@ -1167,6 +1263,7 @@ if (typeof module !== "undefined") {
     computeMarksTotals,
     computeAttendanceStats,
     computeGpa,
+    extractRollNo,
     matchRoute
   };
 }

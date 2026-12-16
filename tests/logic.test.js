@@ -264,3 +264,10 @@ test("runBulkFeedback posts each GiveFeedback button and trusts only the refresh
     delete global.document;
   }
 });
+
+test("extractRollNo reads the Home page roll number", () => {
+  const { extractRollNo } = require("../content.js");
+  assert.equal(extractRollNo("Roll No: 24f-0727 Degree: BS"), "24F-0727");
+  assert.equal(extractRollNo("Roll No:\n  24F-0727"), "24F-0727");
+  assert.equal(extractRollNo("no roll here"), null);
+});

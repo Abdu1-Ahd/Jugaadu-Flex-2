@@ -175,6 +175,19 @@ async function initPopup() {
     chrome.tabs.query({ active: true, currentWindow: true })
   ]);
 
+  // Open button: jump to an existing Flex tab instead of opening a duplicate.
+  document.getElementById("open-flex")?.addEventListener("click", async (e) => {
+    e.preventDefault(); // must be sync, before any await, or the link already opened
+    const [existing] = await chrome.tabs.query({ url: "*://flexstudent.nu.edu.pk/*" });
+    if (existing) {
+      await chrome.tabs.update(existing.id, { active: true });
+      await chrome.windows.update(existing.windowId, { focused: true });
+    } else {
+      await chrome.tabs.create({ url: "https://flexstudent.nu.edu.pk" });
+    }
+    window.close();
+  });
+
   const initialAuto = autoEnhance !== false;
   const toggle = document.getElementById("auto-enhance-toggle");
   if (toggle) {
@@ -309,57 +322,11 @@ if (typeof document !== "undefined") {
     }
   });
 
-  document.getElementById("admit-card")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const ctx = await getFlexTab();
-    if (!ctx) return;
-
-    const val = document.getElementById("admit-card-radio")?.value;
-    if (!["Sessional-I", "Sessional-II", "Final"].includes(val)) {
-      setStatus("Select a valid exam term.", "err");
-      return;
-    }
-
-    const btn = document.getElementById("admit-card-btn");
-    const origText = btn?.textContent || "Download Admit Card";
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Downloading...";
-    }
-    setStatus(`Downloading ${val} admit card...`, "info");
-    try {
-      const [result] = await chrome.scripting.executeScript({
-        target: { tabId: ctx.tab.id },
-        args: [val],
-        func: async (cardType) => {
-          const resp = await fetch(`/Student/AdmitCardByRollNo?cardtype=${cardType}&type=pdf`, {
-            method: "POST",
-            credentials: "same-origin"
-          });
-          const ct = resp.headers.get("content-type") || "";
-          if (!resp.ok || (!ct.includes("pdf") && !ct.includes("octet-stream"))) {
-            return { ok: false, message: "Admit card not available yet or blocked." };
-          }
-          const blob = await resp.blob();
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = `Admit_Card_${cardType}.pdf`;
-          a.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-          return { ok: true, message: `Downloaded ${cardType} admit card.` };
-        }
-      });
-      const res = result?.result;
-      if (res?.message) setStatus(res.message, res.ok ? "ok" : "err");
-    } catch (err) {
-      setStatus(`Download failed: ${err.message}`, "err");
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = origText;
-      }
-    }
+  document.getElementById("admit-card-btn")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    await dispatchAction("downloadAdmit");
+    btn.disabled = false;
   });
 
   let confirmTimer = null;
