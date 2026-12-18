@@ -188,8 +188,11 @@ async function marksMainFunction() {
     const recomputed = chosen.reduce((s, r) => s + scaled(r.obt, r.tot, r.w), 0);
     const average = chosen.reduce((s, r) => s + scaled(r.avg, r.tot, r.w), 0);
 
-    // Trust the portal's subtotal unless it is missing or over-counts (best-of not applied).
-    let obtained = !Number.isNaN(portal) && portal <= weightage + EPS ? portal : recomputed;
+    // If the assessments' weights add up to more than the section weightage, some of them are
+    // dropped (best-of). The portal's subtotal doesn't reliably apply that, so use our own sum.
+    // Otherwise every assessment counts and the portal's subtotal is used (fallback: our sum).
+    const dropApplies = chosen.length < rows.length;
+    let obtained = !dropApplies && !Number.isNaN(portal) ? portal : recomputed;
     obtained = Math.min(obtained, weightage);
 
     if (!Number.isNaN(portal) && Math.abs(portal - recomputed) > 0.01) {
