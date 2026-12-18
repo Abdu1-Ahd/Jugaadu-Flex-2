@@ -2,40 +2,24 @@
   "name": "Jugaadu Flex",
   "description": "A Chrome Extension to make FlexStudent better",
   "manifest_version": 3,
-  "version": "3.0.0",
-  "permissions": ["scripting", "storage"],
+  "version": "3.1.0",
+  "minimum_chrome_version": "120",
+  "permissions": ["scripting", "storage", "alarms", "userScripts"],
   "host_permissions": [
     "*://flexstudent.nu.edu.pk/*",
-    "https://www.nu.edu.pk/*"
+    "https://www.nu.edu.pk/*",
+    "https://raw.githubusercontent.com/*"
   ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "action": {
     "default_popup": "popup.html"
   },
+  "sandbox": {
+    "pages": ["sandbox.html"]
+  },
   "icons": {
     "128": "favicon.png"
-  },
-  "content_scripts": [
-    {
-      "matches": ["*://flexstudent.nu.edu.pk/*"],
-      "exclude_matches": [
-        "*://flexstudent.nu.edu.pk/Login*",
-        "*://flexstudent.nu.edu.pk/login*",
-        "*://flexstudent.nu.edu.pk/Account/Login*",
-        "*://flexstudent.nu.edu.pk/account/login*"
-      ],
-      "css": ["shared.css", "styles.css"],
-      "run_at": "document_start"
-    },
-    {
-      "matches": ["*://flexstudent.nu.edu.pk/*"],
-      "exclude_matches": [
-        "*://flexstudent.nu.edu.pk/Login*",
-        "*://flexstudent.nu.edu.pk/login*",
-        "*://flexstudent.nu.edu.pk/Account/Login*",
-        "*://flexstudent.nu.edu.pk/account/login*"
-      ],
-      "js": ["content.js"],
-      "run_at": "document_idle"
-    }
-  ]
+  }
 }
