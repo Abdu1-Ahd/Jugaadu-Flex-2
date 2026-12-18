@@ -49,6 +49,24 @@ function sortBestOffItems(items, bestOff) {
     .slice(0, Math.max(0, bestOff));
 }
 
+/**
+ * Obtained marks for one section.
+ * When assessments are dropped (best-of), the portal's subtotal does not reliably apply that rule and can
+ * exceed the section weightage, so it is recomputed from the kept, graded assessments. Otherwise every
+ * assessment counts and the portal's subtotal is used. Never above the section weightage when it is known.
+ */
+function computeSectionObtained(sec) {
+  let obtained = sec.localObtained;
+  if (sec.dropsApplied) {
+    obtained = 0;
+    for (const row of sec.bestOffRows) {
+      if (row.isGraded !== false && row.total > 0) obtained += (row.obtained / row.total) * row.weightage;
+    }
+  }
+  if (sec.localWeightage > 0) obtained = Math.min(obtained, sec.localWeightage);
+  return obtained;
+}
+
 /** Aggregate section totals and weighted class stats while guarding total === 0. */
 function computeMarksTotals(sectionsData) {
   let globalWeightage = 0;
@@ -60,7 +78,7 @@ function computeMarksTotals(sectionsData) {
 
   for (const sec of sectionsData) {
     globalWeightage += sec.localWeightage;
-    globalObtained += sec.localObtained;
+    globalObtained += computeSectionObtained(sec);
 
     for (const row of sec.bestOffRows) {
       if (row.isGraded) globalGradedWeightage += row.weightage;
@@ -314,7 +332,14 @@ function runMarks() {
         ? sortBestOffItems(rawRows, getCountBestOff(rawRows, localWeightage))
         : rawRows.filter((r) => r.isGraded);
 
-      sectionsData.push({ localWeightage, localObtained, bestOffRows });
+      // Some assessments are dropped when the section only counts its best N.
+      const dropsApplied = localWeightage > 0 && bestOffRows.length < rawRows.length;
+      const sectionData = { localWeightage, localObtained, bestOffRows, dropsApplied };
+      const adjusted = computeSectionObtained(sectionData);
+      if (Math.abs(adjusted - localObtained) > 0.01) {
+        console.warn(`[Jugaadu Flex] ${courseId} / ${section.id}: portal subtotal ${localObtained}, using ${adjusted.toFixed(2)}`);
+      }
+      sectionsData.push(sectionData);
     }
 
     const totals = computeMarksTotals(sectionsData);
@@ -345,8 +370,6 @@ function runMarks() {
       courseLabel,
       totals.globalObtained.toFixed(2),
       totals.globalAverage.toFixed(2),
-      totals.globalMaximum.toFixed(2),
-      totals.globalMinimum.toFixed(2),
       totals.globalGradedWeightage.toFixed(2)
     ]);
   }
@@ -359,7 +382,7 @@ function runMarks() {
         host,
         "jugadu-marks-summary",
         "Overview",
-        ["Course", "Obtained", "Class Avg", "Max", "Min", "Graded Wt."],
+        ["Course", "Obtained", "Class Avg", "Graded Wt."],
         summaryRows
       );
     }
@@ -1261,6 +1284,7 @@ if (typeof module !== "undefined") {
     gradeTextToPoints,
     sortBestOffItems,
     computeMarksTotals,
+    computeSectionObtained,
     computeAttendanceStats,
     computeGpa,
     extractRollNo,

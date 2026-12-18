@@ -71,10 +71,10 @@ Once installed, the extension keeps itself current without the Chrome Web Store.
 
 ### 📊 Marks
 
-Open `/Student/StudentMarks`. Every course gets its **Grand Total Marks** row filled in, plus an **Overview** table (obtained, class average, graded weightage). Best-of rules are applied by percentage.
+Open `/Student/StudentMarks`. Every course gets its **Grand Total Marks** row filled in, plus an **Overview** table (obtained, class average, graded weightage). Best-of rules are applied by percentage, and obtained marks are recalculated for best-of sections so they never exceed the total.
 
 > [!NOTE]
-> Your own totals come straight from your marks. Class **average, minimum and maximum** are *estimates* built from the per-assessment statistics on the page, because other students' data isn't available.
+> Your own totals come from your marks (the portal's section totals, recalculated from your best assessments where a section only counts its best N). Class **average, minimum and maximum** in the Grand Total row are *estimates* built from the per-assessment statistics on the page, because other students' data isn't available. They are approximate for best-of sections, and the minimum and maximum are loose bounds, which is why the Overview table leaves them out.
 
 ### 🗓️ Attendance
 
