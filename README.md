@@ -44,9 +44,18 @@ No build step, no dependencies. Just Chrome (or another Chromium browser).
 2. Open `chrome://extensions/`.
 3. Turn on **Developer mode**.
 4. Click **Load unpacked** and select the project folder (the one containing `manifest.json`).
-5. Pin the extension, then log in to [FlexStudent](https://flexstudent.nu.edu.pk).
+5. Open the extension's **Details** page and turn on **Allow User Scripts** (Chrome 138+; on older versions Developer mode is enough). This is what lets updates install silently.
+6. Pin the extension, then log in to [FlexStudent](https://flexstudent.nu.edu.pk).
 
 Page-load enhancements need **Auto-run** to be on.
+
+### 🔄 Updates
+
+Once installed, the extension keeps itself current without the Chrome Web Store. Every few hours (and when you open the popup) it checks `update.json` in this repository. If there is a new release it downloads the page scripts, styles and popup, verifies their SHA-256 hashes, and uses them from the next page load. No reload or reinstall.
+
+- Only changes to `manifest.json`, `background.js` or the popup shell need a manual reload. The popup tells you when that is the case.
+- If **Allow User Scripts** is off, the extension still works using the bundled files, and the popup reminds you to turn it on.
+- Updates are pinned to a commit, so a bad release is rolled back by reverting `update.json`.
 
 ## ✨ Features
 
@@ -128,27 +137,55 @@ Compact sidebar, no more topbar overlap on narrow windows, a fixed double-arrow 
 |---|---|
 | `scripting` | Run tools in your FlexStudent tab |
 | `storage` | Remember settings and caches |
-| Host access | FlexStudent pages and the public fee structure |
+| `userScripts` | Run the downloaded, hash-verified page scripts |
+| `alarms` | Check for updates every few hours |
+| Host access | FlexStudent pages, the public fee structure, and `raw.githubusercontent.com` for updates |
 
 ## 🛠️ Development
 
 ```text
 manifest.json         Extension config (MV3)
+background.js         Service worker: update checks and script registration
+updater-core.js       Update rules (version/hash checks), unit tested
+userscript-shim.js    chrome.* bridge for the user-script world
+popup.html            Popup shell: banner + sandboxed frame
+popup-shell.js        Shell that serves chrome.* to the sandboxed UI
+sandbox.html, sandbox-boot.js, sandbox-bridge.js   Sandboxed popup host
+--- silently updated files (listed in update.json) ---
 content.js            Page enhancements and calculations
-popup.html, popup.js  Popup UI and fee fetcher
-shared.css            Design tokens and shared components
-styles.css            Styles injected into FlexStudent
-tests/logic.test.js   Unit tests
+popup-ui.html         Popup UI
+popup.js              Popup logic and fee fetcher
+shared.css, styles.css  Design tokens and page styles
+--- ---
+update.json           Current release (commit + file hashes)
+scripts/release.js    Writes update.json
+tests/                Unit tests and an end-to-end updater test
 docs/                 README screenshots
 ```
 
 Run the tests (Node.js, nothing to install):
 
 ```bash
-node --test tests/logic.test.js
+node --test tests/logic.test.js tests/updater.test.js
 ```
 
-After editing, click reload on the extension in `chrome://extensions/` and refresh the FlexStudent tab.
+An end-to-end test of the updater in a real Chrome (needs Playwright):
+
+```bash
+NODE_PATH=$(npm root -g) node tests/e2e/update.e2e.js
+```
+
+After editing the shell files, click reload on the extension in `chrome://extensions/`. Edits to the silently updated files only show up locally after a reload too, unless you publish them as below.
+
+### Publishing a silent update
+
+1. Commit your changes to `content.js`, `popup.js`, `popup-ui.html`, `shared.css` or `styles.css`.
+2. Run `node scripts/release.js`. It pins the current commit and the file hashes in `update.json`.
+3. Commit `update.json` and push to `v3.0`. Installed extensions pick it up within a few hours.
+
+To roll back, revert `update.json`. To stop all updates, set `"disabled": true` in it. If a release needs a newer shell, raise `minShellVersion` and bump `version` in `manifest.json`.
+
+Anyone who can push to `v3.0` can change the code that runs for every user, so keep two-factor authentication on and consider branch protection.
 
 ## 🤝 Contributing
 

@@ -41,6 +41,19 @@ function parseFeeFromHtml(htmlText, degreeHint = "BS") {
   return fallbackVal;
 }
 
+/** Fetch text through the popup shell (the UI runs sandboxed and cannot make cross-origin requests itself). */
+async function fetchText(url, timeoutMs = 5000) {
+  if (chrome.jf?.fetchText) return chrome.jf.fetchText(url, timeoutMs);
+  const resp = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  return resp.text();
+}
+
+function closePopup() {
+  if (chrome.jf?.closePopup) chrome.jf.closePopup();
+  else window.close();
+}
+
 let statusTimer = null;
 
 function setStatus(message, type = "info") {
@@ -90,10 +103,7 @@ async function sendToFlexTab(tabId, payload) {
     return await chrome.tabs.sendMessage(tabId, payload);
   } catch {
     // Lazy fallback only when tab was open before extension install/reload
-    await Promise.all([
-      chrome.scripting.insertCSS({ target: { tabId }, files: ["shared.css", "styles.css"] }),
-      chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] })
-    ]);
+    await chrome.jf.ensureInjected(tabId);
     return await chrome.tabs.sendMessage(tabId, payload);
   }
 }
@@ -110,9 +120,7 @@ async function fetchFeePerCredit(forceRefresh = false, prefetched = null) {
   }
 
   try {
-    const resp = await fetch(FEE_URL, { signal: AbortSignal.timeout(5000) });
-    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    const html = await resp.text();
+    const html = await fetchText(FEE_URL);
     const parsed = parseFeeFromHtml(html, hint);
     if (!parsed) throw new Error("Fee cell not found");
 
@@ -185,7 +193,7 @@ async function initPopup() {
     } else {
       await chrome.tabs.create({ url: "https://flexstudent.nu.edu.pk" });
     }
-    window.close();
+    closePopup();
   });
 
   const initialAuto = autoEnhance !== false;
@@ -267,36 +275,11 @@ if (typeof document !== "undefined") {
     const routes = inactive.dataset.route.split(",").map((r) => r.trim()).filter(Boolean);
 
     try {
-      await chrome.scripting.executeScript({
-        target: { tabId: activeFlexTab.tab.id },
-        args: [routes],
-        func: (targetRoutes) => {
-          const normalized = targetRoutes.map((r) => r.toLowerCase().replace(/\/+$/, ""));
-          const sel = targetRoutes.map((r) => `a[href*="${r}" i]`).join(",");
-          for (const link of document.querySelectorAll(sel)) {
-            try {
-              const parsed = new URL(link.href, window.location.origin);
-              if (parsed.origin !== window.location.origin) continue;
-              const linkPath = parsed.pathname.toLowerCase().replace(/\/+$/, "");
-              if (normalized.includes(linkPath)) {
-                link.click();
-                return;
-              }
-            } catch {}
-          }
-
-          const fallback = new URL(targetRoutes[0], window.location.origin);
-          const semMatch = window.location.search.match(/(?:^|[?&])semid=([^&]+)/i);
-          if (semMatch && !fallback.searchParams.has("semid")) {
-            fallback.searchParams.set("semid", decodeURIComponent(semMatch[1]));
-          }
-          window.location.assign(fallback.href);
-        }
-      });
+      await chrome.jf.navigateToRoutes(activeFlexTab.tab.id, routes);
     } catch {
       chrome.tabs.update(activeFlexTab.tab.id, { url: `https://flexstudent.nu.edu.pk${routes[0]}` });
     }
-    window.close();
+    closePopup();
   });
 
   for (const id of [...Object.keys(ROUTE_ACTIONS), "fee-calc"]) {
