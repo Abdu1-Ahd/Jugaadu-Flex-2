@@ -21,7 +21,8 @@ Follow this installation procedure to get started with the extension. The instal
 * Click on extension icon and Click on ```Fix Grand Total Marks``` button.
 * And Boom! all your marks are back where they should be.
 #### Note
-* Only Total Marks calculated are precise, the rest (average, minimum, and maximum) are just calculated based on statistics available on the page because we don't have data of all students that's why we can't calculate class average, minimum and maximum marks.
+* Obtained marks use the portal's section totals. When a section counts only your best N assessments and the portal's total counts all of them, the extension recalculates that section from your best N by percentage, so obtained marks never exceed total marks. Mismatches are logged in the browser console.
+* The class average is estimated from the statistics on the page. It is exact when every assessment counts, and approximate for "best of N" sections. Class minimum and maximum are no longer shown, because they can't be worked out from per-assessment statistics.
 
 ### Feedback
 * Visit Feedback page of a course on FlexStudent Portal i.e., ```flexstudent.nu.edu.pk/Student/FeedBackQuestions```.

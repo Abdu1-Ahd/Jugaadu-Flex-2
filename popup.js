@@ -30,7 +30,16 @@ async function handleMarksFormSubmit(event) {
     } catch {}
   }
 
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, function: marksMainFunction });
+  if (!tab?.id) {
+    alert("Could not find the active tab.");
+    return;
+  }
+
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, function: marksMainFunction });
+  } catch (err) {
+    alert("Could not run on this page: " + (err?.message || err));
+  }
 }
 
 async function handleCalculatorFormSubmit(event) {
@@ -125,112 +134,135 @@ async function marksMainFunction() {
     return;
   }
 
-  const getTd = (className, id) => {
-    const td = document.createElement('td');
-    td.classList.add("text-center");
-    td.classList.add(className);
+  // Everything below must stay inside this function: chrome.scripting serializes it.
+  const EPS = 1e-6;
+  const ID_RE = /ftn_calculateMarks\(\D*(\d+)/;
+
+  // Parse a cell's number; NaN when the cell is missing, empty or not numeric ("-").
+  const num = (el) => {
+    const v = parseFloat(el?.textContent);
+    return Number.isFinite(v) ? v : NaN;
+  };
+  const numOr0 = (el) => {
+    const v = num(el);
+    return Number.isNaN(v) ? 0 : v;
+  };
+
+  // Scale a mark out of `total` to the assessment's weightage; 0 when total is unusable.
+  const scaled = (marks, total, weight) => (total > 0 ? (marks / total) * weight : 0);
+
+  const readRows = (section) =>
+    Array.from(section.querySelectorAll(".calculationrow")).map((row) => ({
+      w: numOr0(row.querySelector(".weightage")),
+      obt: numOr0(row.querySelector(".ObtMarks")),
+      tot: numOr0(row.querySelector(".GrandTotal")),
+      avg: numOr0(row.querySelector(".AverageMarks")),
+    }));
+
+  // "Best of N": count assessments, in page order, until their weights exceed the section's weightage.
+  const bestOfCount = (rows, cap) => {
+    let sum = 0;
+    for (let i = 0; i < rows.length; i++) {
+      sum += rows[i].w;
+      if (sum > cap + EPS) return i === 0 ? rows.length : i; // 0 means a malformed cap: keep all
+    }
+    return rows.length;
+  };
+
+  // Best assessments by percentage scored, not raw marks (totals can differ).
+  const pickBest = (rows, n) =>
+    rows
+      .slice()
+      .sort((a, b) => (b.tot > 0 ? b.obt / b.tot : 0) - (a.tot > 0 ? a.obt / a.tot : 0))
+      .slice(0, n);
+
+  const computeSection = (section, id, courseId) => {
+    const totalRow = section.querySelector(`.totalColumn_${id}`);
+    if (!totalRow) return null;
+
+    const weightage = numOr0(totalRow.querySelector(".totalColweightage"));
+    const portal = num(totalRow.querySelector(".totalColObtMarks"));
+
+    const rows = readRows(section);
+    const chosen = pickBest(rows, bestOfCount(rows, weightage));
+    const recomputed = chosen.reduce((s, r) => s + scaled(r.obt, r.tot, r.w), 0);
+    const average = chosen.reduce((s, r) => s + scaled(r.avg, r.tot, r.w), 0);
+
+    // If the assessments' weights add up to more than the section weightage, some of them are
+    // dropped (best-of). The portal's subtotal doesn't reliably apply that, so use our own sum.
+    // Otherwise every assessment counts and the portal's subtotal is used (fallback: our sum).
+    const dropApplies = chosen.length < rows.length;
+    let obtained = !dropApplies && !Number.isNaN(portal) ? portal : recomputed;
+    obtained = Math.min(obtained, weightage);
+
+    if (!Number.isNaN(portal) && Math.abs(portal - recomputed) > 0.01) {
+      console.warn(
+        `[Jugaadu Flex] ${courseId} / ${section.id}: portal subtotal ${portal}, recomputed ${recomputed.toFixed(2)}, using ${obtained.toFixed(2)}`
+      );
+    }
+    return { weightage, obtained, average };
+  };
+
+  const makeCell = (className, id, value) => {
+    const td = document.createElement("td");
+    td.classList.add("text-center", className);
     td.id = id;
+    td.textContent = value.toFixed(2);
     return td;
-  }
+  };
 
-  const getTr = (id) => {
-    const tr = document.createElement('tr');
-    tr.classList.add("totalColumn_" + id);
-    tr.appendChild(getTd("totalColGrandTotal", "GrandtotalColMarks_" + id));
-    tr.appendChild(getTd("totalColObtMarks", "GrandtotalObtMarks_" + id));
-    tr.appendChild(getTd("totalColAverageMark", "GrandtotalClassAvg_" + id));
-    tr.appendChild(getTd("totalColMinMarks", "GrandtotalClassMin_" + id));
-    tr.appendChild(getTd("totalColMaxMarks", "GrandtotalClassMax_" + id));
-    tr.appendChild(getTd("totalColStdDev", "GrandtotalClassStdDev_" + id));
-    return tr;
-  }
+  const failures = [];
+  const courses = document.querySelectorAll("div[class*='tab-pane']");
 
-  const parseFloatOrZero = (value) => {
-    const parsedValue = parseFloat(value);
-    return isNaN(parsedValue) ? 0 : parsedValue;
-  }
+  for (const course of courses) {
+    const courseId = course.id;
+    try {
+      const button = course.querySelector(`button[onclick*="ftn_calculateMarks"]`);
+      const match = button?.getAttribute("onclick")?.match(ID_RE);
+      if (!match) continue;
+      const id = match[1];
 
-  const checkBestOff = (section, weightage) => {
-    const calculationRows = section.querySelectorAll(`.calculationrow`);
-    let weightsOfAssessments = 0;
-    let count = 0;
-    for (let row of calculationRows) {
-      const weightageOfAssessment = parseFloatOrZero(row.querySelector('.weightage').textContent);
-      weightsOfAssessments += weightageOfAssessment;
+      const grandTotal = course.querySelector(`[id="${CSS.escape(courseId + "-Grand_Total_Marks")}"]`);
+      const tbody = grandTotal?.querySelector("tbody");
+      if (!tbody) throw new Error("Grand Total table not found");
 
-      if (weightage < weightsOfAssessments) {
-        return count;
+      // Innermost section containers only, so nested wrappers aren't counted twice.
+      const candidates = Array.from(
+        course.querySelectorAll(`div[id^="${CSS.escape(courseId)}"]:not([id$="Grand_Total_Marks"])`)
+      );
+      const sections = candidates.filter((s) => !candidates.some((o) => o !== s && s.contains(o)));
+
+      let weightage = 0, obtained = 0, average = 0;
+      for (const section of sections) {
+        const r = computeSection(section, id, courseId);
+        if (!r) continue;
+        weightage += r.weightage;
+        obtained += r.obtained;
+        average += r.average;
       }
-      count++;
+
+      // Build the row before touching the page, so a failure leaves the original intact.
+      const tr = document.createElement("tr");
+      tr.classList.add("totalColumn_" + id);
+      tr.append(
+        makeCell("totalColGrandTotal", "GrandtotalColMarks_" + id, weightage),
+        makeCell("totalColObtMarks", "GrandtotalObtMarks_" + id, obtained),
+        makeCell("totalColAverageMark", "GrandtotalClassAvg_" + id, average)
+      );
+      tbody.replaceChildren(tr);
+
+      // Drop the Min / Max / Std Dev headers to match the row.
+      grandTotal.querySelectorAll("thead th").forEach((th) => {
+        if (/min|max|std/i.test(th.textContent)) th.remove();
+      });
+    } catch (err) {
+      console.error(`[Jugaadu Flex] ${courseId}:`, err);
+      failures.push(courseId);
     }
-    return count;
   }
 
-  const reorderCalculationRows = (section, bestOff) => {
-    const sectionArray = Array.from(section.querySelectorAll(`.calculationrow`));
-    sectionArray.sort((a, b) => {
-      const aObtained = parseFloatOrZero(a.querySelector('.ObtMarks').textContent);
-      const bObtained = parseFloatOrZero(b.querySelector('.ObtMarks').textContent);
-      return bObtained - aObtained;
-    });
-    return sectionArray.slice(0, bestOff);
-  }
-
-  async function set_marks(courseId, id) {
-    const course = document.getElementById(courseId);
-    const sections = course.querySelectorAll(`div[id^="${courseId}"]:not([id$="Grand_Total_Marks"])`);
-
-    let globalWeightage = 0;
-    let globalObtained = 0;
-    let globalAverage = 0;
-    let globalMinimum = 0;
-    let globalMaximum = 0;
-    
-    for (let section of sections) {
-      const totalRow = section.querySelector(`.totalColumn_${id}`);
-      const localWeightage = parseFloat(totalRow.querySelector('.totalColweightage').textContent);
-      const localObtained = parseFloat(totalRow.querySelector('.totalColObtMarks').textContent);
-
-      globalWeightage += localWeightage;
-      globalObtained += localObtained;
-
-      // Check if there are any best off marks
-      const bestOff = checkBestOff(section, localWeightage);
-      const calculationRows = reorderCalculationRows(section, bestOff);
-
-      for (let row of calculationRows) {
-        const weightage = parseFloatOrZero(row.querySelector('.weightage').textContent);
-        const obtained = parseFloatOrZero(row.querySelector('.ObtMarks').textContent);
-        const total = parseFloatOrZero(row.querySelector('.GrandTotal').textContent);
-        const average = parseFloatOrZero(row.querySelector('.AverageMarks').textContent);
-        const minimum = parseFloatOrZero(row.querySelector('.MinMarks').textContent);
-        const maximum = parseFloatOrZero(row.querySelector('.MaxMarks').textContent);
-
-        globalAverage += average * (weightage / total);
-        globalMinimum += minimum * (weightage / total);
-        globalMaximum += maximum * (weightage / total);
-      }
-    }
-
-    document.getElementById(`GrandtotalColMarks_${id}`).textContent = globalWeightage.toFixed(2);
-    document.getElementById(`GrandtotalObtMarks_${id}`).textContent = globalObtained.toFixed(2);
-    document.getElementById(`GrandtotalClassAvg_${id}`).textContent = globalAverage.toFixed(2);
-    document.getElementById(`GrandtotalClassMin_${id}`).textContent = globalMinimum.toFixed(2);
-    document.getElementById(`GrandtotalClassMax_${id}`).textContent = globalMaximum.toFixed(2);
-  }
-
-  const courses = document.querySelectorAll(`div[class*='tab-pane']`); // Get all courses
-
-  for (let i = 0; i < courses.length; i++) {
-    const courseId = courses[i].id;
-    const button = courses[i].querySelector(`button[onclick*="ftn_calculateMarks"]`);
-    if (button) {
-      const id = parseInt(button.getAttribute('onclick').substring(20, 24));
-      const newTr = getTr(id);
-      courses[i].querySelector(`div[id=${courses[i].id}-Grand_Total_Marks]`).querySelector('tbody').innerHTML = '';
-      courses[i].querySelector(`div[id=${courses[i].id}-Grand_Total_Marks]`).querySelector('tbody').appendChild(newTr);
-      set_marks(courseId, id);
-    }
+  if (failures.length) {
+    alert(`Could not compute the grand total for ${failures.length} course(s). See the console for details.`);
   }
 }
 
