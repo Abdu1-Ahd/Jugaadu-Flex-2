@@ -129,7 +129,7 @@ Compact sidebar, no more topbar overlap on narrow windows, a fixed double-arrow 
 
 ## 🔒 Privacy & permissions
 
-- Talks only to `flexstudent.nu.edu.pk` (using your existing session) and `www.nu.edu.pk` (fee rate). No analytics, no third-party servers.
+- Talks only to `flexstudent.nu.edu.pk` (using your existing session), `www.nu.edu.pk` (fee rate) and GitHub (`raw.githubusercontent.com`, with `cdn.jsdelivr.net` as a backup) to check for updates every few hours. Update checks send no personal data. No analytics, no other third-party servers.
 - Stores settings and caches locally in `chrome.storage.local`: auto-run, feedback choice, fee rate, degree level and completed/in-progress course codes.
 - Does not run on login pages.
 
@@ -139,7 +139,7 @@ Compact sidebar, no more topbar overlap on narrow windows, a fixed double-arrow 
 | `storage` | Remember settings and caches |
 | `userScripts` | Run the downloaded, hash-verified page scripts |
 | `alarms` | Check for updates every few hours |
-| Host access | FlexStudent pages, the public fee structure, and `raw.githubusercontent.com` for updates |
+| Host access | FlexStudent pages, the public fee structure, and `raw.githubusercontent.com` / `cdn.jsdelivr.net` for updates |
 
 ## 🛠️ Development
 
@@ -179,11 +179,17 @@ After editing the shell files, click reload on the extension in `chrome://extens
 
 ### Publishing a silent update
 
-1. Commit your changes to `content.js`, `popup.js`, `popup-ui.html`, `shared.css` or `styles.css`.
-2. Run `node scripts/release.js`. It pins the current commit and the file hashes in `update.json`.
+1. Commit your changes to `content.js`, `popup.js`, `popup-ui.html`, `shared.css` or `styles.css`, and push.
+2. Run `node scripts/release.js`. It pins the current commit and the file hashes in `update.json`. It refuses to run if that commit isn't on GitHub yet.
 3. Commit `update.json` and push to `v3.0`. Installed extensions pick it up within a few hours.
 
-To roll back, revert `update.json`. To stop all updates, set `"disabled": true` in it. If a release needs a newer shell, raise `minShellVersion` and bump `version` in `manifest.json`.
+Rules of thumb:
+
+- **Shell files** (`manifest.json`, `background.js`, `updater-core.js`, `userscript-shim.js`, `popup.html`, `popup-shell.js`, `sandbox*.js/html`) can't be updated silently. If you change one, bump `version` in `manifest.json` before releasing. Older installs then show an "update available" banner. Pass `--compatible` if the new payload still works on the old shell; otherwise older installs hold back until they reload.
+- **New files** (images, extra scripts) aren't part of the silent update. Only the five listed files are. Adding one needs a shell update.
+- **Roll back** by reverting `update.json`; installs switch to the older commit at their next check. `"disabled": true` only pauses new updates and doesn't undo a bad one.
+- **Moving the branch:** set `"movedTo": "<new-branch>"` in `update.json` before retiring the old branch, so installed copies follow.
+- **Developing locally:** set `jfSource` to `{ "paused": true }` in the extension's storage (service worker console: `chrome.storage.local.set({ jfSource: { paused: true } })`). The extension then keeps the bundled files and your edits show after a reload.
 
 Anyone who can push to `v3.0` can change the code that runs for every user, so keep two-factor authentication on and consider branch protection.
 
