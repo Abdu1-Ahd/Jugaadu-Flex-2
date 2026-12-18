@@ -181,11 +181,11 @@ After editing the shell files, click reload on the extension in `chrome://extens
 
 1. Commit your changes to `content.js`, `popup.js`, `popup-ui.html`, `shared.css` or `styles.css`.
 2. Run `node scripts/release.js`. It pins the current commit and the file hashes in `update.json`.
-3. Commit `update.json` and push to `master`. Installed extensions pick it up within a few hours.
+3. Commit `update.json` and push to `v3.0`. Installed extensions pick it up within a few hours.
 
 To roll back, revert `update.json`. To stop all updates, set `"disabled": true` in it. If a release needs a newer shell, raise `minShellVersion` and bump `version` in `manifest.json`.
 
-Anyone who can push to `master` can change the code that runs for every user, so keep two-factor authentication on and consider branch protection.
+Anyone who can push to `v3.0` can change the code that runs for every user, so keep two-factor authentication on and consider branch protection.
 
 ## 🤝 Contributing
 

@@ -2,7 +2,7 @@
 
 (function (root) {
   const REPO = "Abdu1-Ahd/Jugaadu-Flex-2";
-  const BRANCH = "master";
+  const BRANCH = "v3.0";
   const RAW_BASE = "https://raw.githubusercontent.com";
   const UPDATE_URL = `${RAW_BASE}/${REPO}/${BRANCH}/update.json`;
   const RELEASES_URL = `https://github.com/${REPO}`;
