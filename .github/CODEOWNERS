@@ -1,0 +1,12 @@
+# Takes effect once branch protection requires code owner review on v3.0.
+# These files either run in every user's browser or decide what gets shipped to them.
+/update.json              @Abdu1-Ahd
+/manifest.json            @Abdu1-Ahd
+/background.js            @Abdu1-Ahd
+/updater-core.js          @Abdu1-Ahd
+/userscript-shim.js       @Abdu1-Ahd
+/popup.html               @Abdu1-Ahd
+/popup-shell.js           @Abdu1-Ahd
+/sandbox*                 @Abdu1-Ahd
+/scripts/                 @Abdu1-Ahd
+/.github/                 @Abdu1-Ahd
