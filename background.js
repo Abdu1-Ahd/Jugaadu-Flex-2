@@ -8,9 +8,10 @@
  */
 importScripts("updater-core.js");
 
-const { PAYLOAD_FILES, compareVersions, sha256Hex, parseUpdateInfo, needsPayloadUpdate, shellStatus, fileUrl, verifyFiles } = JFUpdater;
+const { PAYLOAD_FILES, compareVersions, sha256Hex, parseUpdateInfo, needsPayloadUpdate, shellStatus, fileUrl, verifyFiles, isInternalKey } = JFUpdater;
 
 const INSTALLED_VERSION = chrome.runtime.getManifest().version;
+const CHROME_MAJOR = parseInt((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1], 10) || 0;
 const MATCHES = ["*://flexstudent.nu.edu.pk/*"];
 const EXCLUDES = [
   "*://flexstudent.nu.edu.pk/Login*", "*://flexstudent.nu.edu.pk/login*",
@@ -19,10 +20,11 @@ const EXCLUDES = [
 const ALARM = "jf-update-check";
 const CHECK_EVERY_MIN = 180;
 const RELAY_TIMEOUT_MS = 5 * 60 * 1000;
+const KEEP_ALIVE_MS = 20 * 1000; // keeps the worker running during long page actions
 const PAYLOAD_KEY = "jfPayload";
 const STATUS_KEY = "jfStatus";
-const SOURCE_KEY = "jfSource"; // optional {updateUrl, rawBase, repo} override for forks and tests
-const isInternalKey = (key) => String(key).startsWith("jf");
+const SOURCE_KEY = "jfSource"; // optional {updateUrl, rawBase, repo, paused} override for forks, tests and local development
+const MOVED_KEY = "jfMoved"; // branch that update.json asked us to follow from now on
 
 const ports = new Map(); // tabId -> port of the user-script world
 const relays = new Map(); // relay id -> { resolve, timer }
@@ -30,14 +32,28 @@ let relaySeq = 1;
 let payloadMemo = null;
 let checking = null;
 
+/** Run async jobs one after another, so registrations and status updates never overlap. */
+function makeQueue() {
+  let tail = Promise.resolve();
+  return (job) => {
+    const run = tail.then(job, job);
+    tail = run.catch(() => {});
+    return run;
+  };
+}
+const registrationQueue = makeQueue();
+const statusQueue = makeQueue();
+
 /* ---------- storage helpers ---------- */
 
 async function getStatus() {
   return (await chrome.storage.local.get(STATUS_KEY))[STATUS_KEY] || {};
 }
 
-async function patchStatus(patch) {
-  await chrome.storage.local.set({ [STATUS_KEY]: { ...(await getStatus()), ...patch } });
+function patchStatus(patch) {
+  return statusQueue(async () => {
+    await chrome.storage.local.set({ [STATUS_KEY]: { ...(await getStatus()), ...patch } });
+  });
 }
 
 async function readBundled(name) {
@@ -52,7 +68,7 @@ async function loadPayload() {
   if (stored?.shellVersion === INSTALLED_VERSION && PAYLOAD_FILES.every((n) => typeof stored.files?.[n] === "string")) {
     return (payloadMemo = stored);
   }
-  // First run, or the user manually updated the shell: start again from the bundled files.
+  // First run, or the shell was updated: start again from the bundled files.
   const files = {};
   const hashes = {};
   for (const name of PAYLOAD_FILES) {
@@ -66,46 +82,72 @@ async function loadPayload() {
 
 /* ---------- script registration ---------- */
 
-async function userScriptsAvailable() {
+/** True only when this Chrome can host user scripts AND talk to them (older builds lack the messaging half). */
+async function userScriptsReady() {
+  const us = chrome.userScripts;
+  if (!us || typeof us.configureWorld !== "function" || !chrome.runtime.onUserScriptConnect || !chrome.runtime.onUserScriptMessage) return false;
   try {
-    await chrome.userScripts.getScripts();
+    await us.getScripts();
     return true;
   } catch {
     return false;
   }
 }
 
-async function clearRegistrations() {
-  try { await chrome.userScripts?.unregister(); } catch {}
-  try { await chrome.scripting.unregisterContentScripts(); } catch {}
+/** Code for the main user script: globals for the shim, the shim itself, then the page script. */
+async function mainScriptCode(payload) {
+  const shim = await readBundled("userscript-shim.js");
+  const prefix = `globalThis.__jfRef = ${JSON.stringify(payload.ref)}; globalThis.__jfEager = ${!chrome.userScripts.execute};\n`;
+  return [{ code: prefix + shim }, { code: payload.files["content.js"] }];
 }
 
-/** (Re)register the page scripts. Idempotent; call after any payload or mode change. */
-async function registerScripts() {
+async function doRegister() {
   const payload = await loadPayload();
-  await clearRegistrations();
-
-  if (await userScriptsAvailable()) {
-    const shim = await readBundled("userscript-shim.js");
-    await chrome.userScripts.configureWorld({ messaging: true });
-    await chrome.userScripts.register([
-      {
-        id: "jf-css", matches: MATCHES, excludeMatches: EXCLUDES, runAt: "document_start", world: "USER_SCRIPT",
-        js: [{ code: "chrome.runtime.sendMessage({ t: 'css' }).catch(() => {});" }]
-      },
-      {
-        id: "jf-main", matches: MATCHES, excludeMatches: EXCLUDES, runAt: "document_idle", world: "USER_SCRIPT",
-        js: [{ code: shim }, { code: payload.files["content.js"] }]
+  const mode = (await userScriptsReady()) ? "userscripts" : "fallback";
+  try {
+    if (mode === "userscripts") {
+      try { await chrome.scripting.unregisterContentScripts(); } catch {}
+      await chrome.userScripts.configureWorld({ messaging: true });
+      const scripts = [
+        {
+          id: "jf-css", matches: MATCHES, excludeMatches: EXCLUDES, runAt: "document_start", world: "USER_SCRIPT",
+          js: [{ code: "chrome.runtime.sendMessage({ t: 'css' }).catch(() => {});" }]
+        },
+        { id: "jf-main", matches: MATCHES, excludeMatches: EXCLUDES, runAt: "document_idle", world: "USER_SCRIPT", js: await mainScriptCode(payload) }
+      ];
+      const existing = new Set((await chrome.userScripts.getScripts()).map((s) => s.id));
+      try {
+        // update() swaps scripts in place, so a page loading right now never sees an empty gap
+        if (!scripts.every((s) => existing.has(s.id))) throw new Error("not registered yet");
+        await chrome.userScripts.update(scripts);
+      } catch {
+        await chrome.userScripts.unregister();
+        await chrome.userScripts.register(scripts);
       }
-    ]);
-    await patchStatus({ mode: "userscripts" });
-  } else {
-    await chrome.scripting.registerContentScripts([
-      { id: "jf-css", matches: MATCHES, excludeMatches: EXCLUDES, css: ["shared.css", "styles.css"], runAt: "document_start", persistAcrossSessions: true },
-      { id: "jf-main", matches: MATCHES, excludeMatches: EXCLUDES, js: ["content.js"], runAt: "document_idle", persistAcrossSessions: true }
-    ]);
-    await patchStatus({ mode: "fallback" });
+    } else {
+      try { await chrome.userScripts?.unregister(); } catch {}
+      try { await chrome.scripting.unregisterContentScripts(); } catch {}
+      await chrome.scripting.registerContentScripts([
+        { id: "jf-css", matches: MATCHES, excludeMatches: EXCLUDES, css: ["shared.css", "styles.css"], runAt: "document_start", persistAcrossSessions: true },
+        { id: "jf-main", matches: MATCHES, excludeMatches: EXCLUDES, js: ["content.js"], runAt: "document_idle", persistAcrossSessions: true }
+      ]);
+    }
+    await patchStatus({ mode, registerError: "" });
+  } catch (err) {
+    await patchStatus({ mode, registerError: String(err?.message || err) });
+    throw err;
   }
+}
+
+/** (Re)register the page scripts. Idempotent and serialised; call after any payload or mode change. */
+const registerScripts = () => registrationQueue(doRegister);
+
+/** If the user flipped "Allow User Scripts" since the last registration, switch modes right away. */
+function syncMode() {
+  return registrationQueue(async () => {
+    const mode = (await userScriptsReady()) ? "userscripts" : "fallback";
+    if ((await getStatus()).mode !== mode) await doRegister();
+  });
 }
 
 /** Inject the (remote) stylesheet for a page that asked for it. */
@@ -121,11 +163,17 @@ async function injectCss(sender) {
 /* ---------- update check ---------- */
 
 async function getSource() {
-  const override = (await chrome.storage.local.get(SOURCE_KEY))[SOURCE_KEY] || {};
+  const store = await chrome.storage.local.get([SOURCE_KEY, MOVED_KEY]);
+  const override = store[SOURCE_KEY] || {};
+  const moved = typeof store[MOVED_KEY] === "string" ? store[MOVED_KEY] : "";
+  const isDefault = !override.updateUrl && !override.rawBase && !override.repo;
   return {
-    updateUrl: override.updateUrl || JFUpdater.UPDATE_URL,
+    updateUrl: override.updateUrl || JFUpdater.updateUrlFor(moved || JFUpdater.BRANCH),
     rawBase: override.rawBase || JFUpdater.RAW_BASE,
-    repo: override.repo || JFUpdater.REPO
+    repo: override.repo || JFUpdater.REPO,
+    branch: moved || JFUpdater.BRANCH,
+    paused: override.paused === true,
+    useMirror: isDefault // the jsDelivr copy is only for the real repository
   };
 }
 
@@ -135,21 +183,42 @@ async function fetchText(url) {
   return resp.text();
 }
 
+/** Try each URL in turn. Downloads are hash-checked afterwards, so a mirror cannot slip in different code. */
+async function fetchFirst(urls) {
+  let lastError;
+  for (const url of urls) {
+    try {
+      return await fetchText(url);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError;
+}
+
 async function runUpdateCheck() {
   const source = await getSource();
+  if (source.paused) return; // development switch: keep the bundled files
   try {
-    const info = parseUpdateInfo(JSON.parse(await fetchText(source.updateUrl)));
+    const manifestUrls = [source.updateUrl];
+    if (source.useMirror) manifestUrls.push(JFUpdater.mirrorUrl(source.branch, "update.json"));
+    const info = parseUpdateInfo(JSON.parse(await fetchFirst(manifestUrls)));
     if (!info) throw new Error("update.json is invalid");
+    if (info.movedTo && info.movedTo !== source.branch && source.useMirror) {
+      await chrome.storage.local.set({ [MOVED_KEY]: info.movedTo }); // future checks follow the new branch
+    }
 
     const shell = shellStatus(info, INSTALLED_VERSION);
     const cached = await loadPayload();
     let applied = false;
 
-    if (shell.required) {
-      await patchStatus({ shell, notes: info.notes, lastCheck: Date.now(), lastError: "" });
-    } else if (needsPayloadUpdate(info, cached)) {
+    if (!shell.required && needsPayloadUpdate(info, cached)) {
       const texts = {};
-      await Promise.all(PAYLOAD_FILES.map(async (name) => { texts[name] = await fetchText(fileUrl(info, name, source.rawBase, source.repo)); }));
+      await Promise.all(PAYLOAD_FILES.map(async (name) => {
+        const urls = [fileUrl(info, name, source.rawBase, source.repo)];
+        if (source.useMirror) urls.push(JFUpdater.mirrorUrl(info.ref, name));
+        texts[name] = await fetchFirst(urls);
+      }));
       await verifyFiles(info, texts); // throws, leaving the working payload untouched
       const next = { ref: info.ref, build: info.build, files: texts, hashes: info.files, shellVersion: INSTALLED_VERSION, fetchedAt: Date.now() };
       await chrome.storage.local.set({ [PAYLOAD_KEY]: next });
@@ -157,7 +226,7 @@ async function runUpdateCheck() {
       await registerScripts();
       applied = true;
     }
-    await patchStatus({ shell, notes: info.notes, lastCheck: Date.now(), lastError: "", ...(applied ? { lastApplied: Date.now() } : {}) });
+    await patchStatus({ shell, notes: info.notes, lastCheck: Date.now(), lastSuccess: Date.now(), lastError: "", ...(applied ? { lastApplied: Date.now() } : {}) });
   } catch (err) {
     await patchStatus({ lastCheck: Date.now(), lastError: String(err?.message || err) });
   }
@@ -169,13 +238,12 @@ function checkForUpdate() {
 }
 
 async function buildStatus() {
-  const [status, payload, available] = await Promise.all([getStatus(), loadPayload(), userScriptsAvailable()]);
-  const mode = available ? "userscripts" : "fallback";
-  if (status.mode !== mode) await registerScripts(); // user flipped the toggle since last time
+  await syncMode().catch(() => {}); // the error is already recorded in the status
+  const [status, payload] = await Promise.all([getStatus(), loadPayload()]);
   return {
-    ...status, mode, userScriptsAvailable: available, installedVersion: INSTALLED_VERSION,
-    payloadRef: payload.ref, payloadBuild: payload.build, releasesUrl: JFUpdater.RELEASES_URL,
-    extensionId: chrome.runtime.id
+    ...status, userScriptsAvailable: status.mode === "userscripts", installedVersion: INSTALLED_VERSION,
+    chromeMajor: CHROME_MAJOR, payloadRef: payload.ref, payloadBuild: payload.build,
+    releasesUrl: JFUpdater.RELEASES_URL, extensionId: chrome.runtime.id
   };
 }
 
@@ -190,15 +258,22 @@ async function waitForPort(tabId, ms) {
   return ports.has(tabId);
 }
 
+/** Ask a page whose port was lost (worker restarted) to reconnect. Needs Chrome 135+; older builds reconnect on their own. */
+async function nudgeReconnect(tabId) {
+  if (!chrome.userScripts?.execute) return;
+  try {
+    await chrome.userScripts.execute({ target: { tabId }, world: "USER_SCRIPT", js: [{ code: "globalThis.__jfReconnect && globalThis.__jfReconnect();" }] });
+  } catch {}
+}
+
 /** Make sure the page scripts are running in a tab that was open before install/update. */
 async function ensureInjected(tabId) {
   if (ports.has(tabId)) return;
   const payload = await loadPayload();
-  if (await userScriptsAvailable()) {
+  if (await userScriptsReady()) {
     if (!chrome.userScripts.execute) throw new Error("Reload the FlexStudent tab once to activate the update.");
-    const shim = await readBundled("userscript-shim.js");
     await chrome.scripting.insertCSS({ target: { tabId }, css: `${payload.files["shared.css"]}\n${payload.files["styles.css"]}` });
-    await chrome.userScripts.execute({ target: { tabId }, world: "USER_SCRIPT", js: [{ code: shim }, { code: payload.files["content.js"] }] });
+    await chrome.userScripts.execute({ target: { tabId }, world: "USER_SCRIPT", js: await mainScriptCode(payload) });
     if (!(await waitForPort(tabId, 3000))) throw new Error("Reload the FlexStudent tab once to activate the update.");
   } else {
     await chrome.scripting.insertCSS({ target: { tabId }, files: ["shared.css", "styles.css"] });
@@ -206,15 +281,30 @@ async function ensureInjected(tabId) {
   }
 }
 
-function relayToTab(tabId, msg) {
-  const port = ports.get(tabId);
-  if (!port) return chrome.tabs.sendMessage(tabId, msg); // fallback mode: content script has real chrome.*
-  return new Promise((resolve) => {
+/** Chrome stops an idle worker after ~30 s; a long page action would then look like a failure. */
+function withKeepAlive(promise) {
+  const timer = setInterval(() => { chrome.runtime.getPlatformInfo().catch(() => {}); }, KEEP_ALIVE_MS);
+  return Promise.resolve(promise).finally(() => clearInterval(timer));
+}
+
+async function relayToTab(tabId, msg) {
+  let port = ports.get(tabId);
+  if (!port && (await getStatus()).mode === "userscripts") {
+    await nudgeReconnect(tabId);
+    if (await waitForPort(tabId, 1500)) port = ports.get(tabId);
+  }
+  if (!port) return withKeepAlive(chrome.tabs.sendMessage(tabId, msg)); // fallback mode: content script has real chrome.*
+
+  const payload = await loadPayload();
+  if (port.jfRef && port.jfRef !== payload.ref) {
+    return { ok: false, message: "Refresh the FlexStudent tab to finish updating, then try again." };
+  }
+  return withKeepAlive(new Promise((resolve) => {
     const id = relaySeq++;
     const timer = setTimeout(() => { relays.delete(id); resolve({ ok: false, message: "The page did not answer. Refresh it and try again." }); }, RELAY_TIMEOUT_MS);
     relays.set(id, { resolve, timer });
     port.postMessage({ t: "msg", id, msg });
-  });
+  }));
 }
 
 const storageOps = {
@@ -233,15 +323,18 @@ const storageOps = {
   }
 };
 
-chrome.runtime.onUserScriptConnect.addListener((port) => {
+// These events only exist while "Allow User Scripts" is on; guard them so the worker still starts without it.
+chrome.runtime.onUserScriptConnect?.addListener((port) => {
   const tabId = port.sender?.tab?.id;
   if (port.name !== "jf-content" || tabId == null || (port.sender.frameId || 0) !== 0) return;
   ports.set(tabId, port);
 
   port.onMessage.addListener(async (m) => {
-    if (m.t === "req") {
+    if (m.t === "hello") {
+      port.jfRef = typeof m.ref === "string" ? m.ref : null;
+    } else if (m.t === "req") {
       try {
-        const op = storageOps[m.op];
+        const op = Object.hasOwn(storageOps, m.op) && storageOps[m.op];
         if (!op) throw new Error("Unsupported operation");
         port.postMessage({ t: "res", id: m.id, ok: true, result: await op(...(m.args || [])) });
       } catch (err) {
@@ -258,7 +351,7 @@ chrome.runtime.onUserScriptConnect.addListener((port) => {
   port.onDisconnect.addListener(() => { if (ports.get(tabId) === port) ports.delete(tabId); });
 });
 
-chrome.runtime.onUserScriptMessage.addListener((msg, sender) => {
+chrome.runtime.onUserScriptMessage?.addListener((msg, sender) => {
   if (msg?.t === "css") injectCss(sender).catch(() => {});
 });
 
@@ -271,13 +364,20 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 /* ---------- requests from the popup shell ---------- */
 
+async function popupAssets() {
+  // Without user scripts the page runs the bundled content.js, so the popup must be the matching bundled version.
+  if (!(await userScriptsReady())) {
+    const [html, js, css] = await Promise.all(["popup-ui.html", "popup.js", "shared.css"].map(readBundled));
+    return { html, js, css, ref: "bundled" };
+  }
+  const p = await loadPayload();
+  return { html: p.files["popup-ui.html"], js: p.files["popup.js"], css: p.files["shared.css"], ref: p.ref };
+}
+
 const handlers = {
   "jf:status": () => buildStatus(),
   "jf:check": async () => { await checkForUpdate(); return buildStatus(); },
-  "jf:assets": async () => {
-    const p = await loadPayload();
-    return { html: p.files["popup-ui.html"], js: p.files["popup.js"], css: p.files["shared.css"], ref: p.ref };
-  },
+  "jf:assets": () => popupAssets(),
   "jf:ensure": async (m) => { await ensureInjected(m.tabId); return { ok: true }; },
   "jf:relay": (m) => relayToTab(m.tabId, m.msg)
 };
@@ -297,8 +397,20 @@ async function start() {
   await checkForUpdate();
 }
 
-chrome.runtime.onInstalled.addListener(() => { start().catch(() => {}); });
+chrome.runtime.onInstalled.addListener(async (details) => {
+  if (details.reason === "update") {
+    // A reload (including reloading an unpacked copy you just edited) starts again from the bundled files.
+    payloadMemo = null;
+    await chrome.storage.local.remove(PAYLOAD_KEY);
+  }
+  start().catch(() => {});
+});
 chrome.runtime.onStartup.addListener(() => { start().catch(() => {}); });
 chrome.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === ALARM) checkForUpdate();
+  if (alarm.name !== ALARM) return;
+  syncMode().catch(() => {});
+  checkForUpdate();
 });
+
+// The worker wakes often (popup, alarms, page messages); catch a toggle change as soon as it does.
+syncMode().catch(() => {});
