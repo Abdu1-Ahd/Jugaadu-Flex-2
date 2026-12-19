@@ -2,13 +2,14 @@
   "name": "Jugaadu Flex",
   "description": "A Chrome Extension to make FlexStudent better",
   "manifest_version": 3,
-  "version": "3.1.0",
+  "version": "3.2.0",
   "minimum_chrome_version": "120",
   "permissions": ["scripting", "storage", "alarms", "userScripts"],
   "host_permissions": [
     "*://flexstudent.nu.edu.pk/*",
     "https://www.nu.edu.pk/*",
-    "https://raw.githubusercontent.com/*"
+    "https://raw.githubusercontent.com/*",
+    "https://cdn.jsdelivr.net/*"
   ],
   "background": {
     "service_worker": "background.js"

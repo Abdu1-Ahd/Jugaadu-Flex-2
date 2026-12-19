@@ -2,6 +2,9 @@
 
 const frame = document.getElementById("ui");
 const FEE_HOST = "https://www.nu.edu.pk/";
+const hidden = (key) => JFUpdater.isInternalKey(key); // updater internals are never exposed to the UI
+const STALE_DAYS = 7;
+let focused = false;
 
 /** Runs inside the FlexStudent tab: click the matching nav link, else navigate directly. */
 function navigateInPage(targetRoutes) {
@@ -27,7 +30,19 @@ function navigateInPage(targetRoutes) {
 }
 
 const ops = {
-  ...JFStorage.storageOps, // updater internals are never exposed to the UI
+  async "storage.get"(keys) {
+    const result = await chrome.storage.local.get(keys ?? null);
+    for (const key of Object.keys(result)) if (hidden(key)) delete result[key];
+    return result;
+  },
+  async "storage.set"(items) {
+    if (Object.keys(items || {}).some(hidden)) throw new Error("Reserved storage key");
+    await chrome.storage.local.set(items);
+  },
+  async "storage.remove"(keys) {
+    if ([].concat(keys).some(hidden)) throw new Error("Reserved storage key");
+    await chrome.storage.local.remove(keys);
+  },
   async "tabs.sendMessage"(tabId, msg) {
     const res = await chrome.runtime.sendMessage({ type: "jf:relay", tabId, msg });
     if (res?.error) throw new Error(res.error);
@@ -59,10 +74,15 @@ const ops = {
 
 window.addEventListener("message", async (event) => {
   const m = event.data;
-  if (event.source !== frame.contentWindow) return;
+  // Only the sandboxed page (opaque origin "null") may use the bridge. If the frame ever ends up on a website, ignore it.
+  if (event.source !== frame.contentWindow || event.origin !== "null") return;
 
   if (m?.jf === "size") {
     frame.style.height = `${Math.max(120, Math.min(m.height, 560))}px`;
+    if (!focused) {
+      focused = true;
+      frame.focus(); // let keyboard users land in the popup UI
+    }
   } else if (m?.jf === "ready") {
     sendUi();
   } else if (m?.jf === "req") {
@@ -80,19 +100,25 @@ window.addEventListener("message", async (event) => {
   }
 });
 
-async function sendUi() {
+const validAssets = (a) => !!a && !a.error
+  && ["html", "js", "css"].every((k) => typeof a[k] === "string" && a[k].length)
+  && /<\/body>/i.test(a.html) && /<script[^>]*src="popup\.js"/i.test(a.html);
+
+const readBundled = (name) => fetch(chrome.runtime.getURL(name)).then((r) => r.text());
+
+/** Downloaded UI from the worker, or the copy bundled in the extension if that is missing or malformed. */
+async function loadAssets() {
+  let assets = null;
   try {
-    await postUi();
-  } catch (err) {
-    showBanner(`Could not load the popup: ${err?.message || err}`, "Retry", () => window.location.reload());
-  }
+    assets = await chrome.runtime.sendMessage({ type: "jf:assets" });
+  } catch {}
+  if (validAssets(assets)) return assets;
+  const [html, js, css] = await Promise.all(["popup-ui.html", "popup.js", "shared.css"].map(readBundled));
+  return { html, js, css };
 }
 
-async function postUi() {
-  const [assets, bridge] = await Promise.all([
-    chrome.runtime.sendMessage({ type: "jf:assets" }),
-    fetch(chrome.runtime.getURL("sandbox-bridge.js")).then((r) => r.text())
-  ]);
+async function sendUi() {
+  const [assets, bridge] = await Promise.all([loadAssets(), readBundled("sandbox-bridge.js")]);
   frame.contentWindow.postMessage({ jf: "init", html: assets.html, js: assets.js, css: assets.css, bridge }, "*");
 }
 
@@ -109,13 +135,21 @@ function showBanner(text, buttonLabel, onClick) {
 async function refreshBanner(status) {
   if (!status || status.error) return;
   if (!status.userScriptsAvailable) {
-    showBanner("Silent updates are off. Turn on “Allow User Scripts” for this extension.", "Open settings",
+    // Chrome 138+ has a per-extension switch; 120-137 use the global Developer mode switch.
+    const how = status.chromeMajor >= 138 ? "Turn on “Allow User Scripts” for this extension." : "Turn on Developer mode on the extensions page.";
+    showBanner(`Silent updates are off. ${how}`, "Open settings",
       () => chrome.tabs.create({ url: `chrome://extensions/?id=${status.extensionId}` }));
   } else if (status.shell?.required || status.shell?.updateAvailable) {
     const text = status.shell.required
       ? `Version ${status.shell.version} is needed for the latest features. Download it, then reload the extension.`
       : `Version ${status.shell.version} is available. Download it, then reload the extension.`;
     showBanner(text, "Get update", () => chrome.tabs.create({ url: status.releasesUrl }));
+  } else if (status.lastCheck && status.lastSuccess && Date.now() - status.lastSuccess > STALE_DAYS * 86400000) {
+    const days = Math.floor((Date.now() - status.lastSuccess) / 86400000);
+    showBanner(`Could not reach GitHub for ${days} days, so updates are paused.`, "Retry", async () => {
+      document.getElementById("jf-banner").hidden = true;
+      refreshBanner(await chrome.runtime.sendMessage({ type: "jf:check" }));
+    });
   }
 }
 

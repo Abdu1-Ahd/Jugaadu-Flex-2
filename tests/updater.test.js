@@ -65,6 +65,38 @@ test("verifyFiles rejects tampered or empty downloads", async () => {
   await assert.rejects(core.verifyFiles(info, { ...texts, "styles.css": undefined }), /empty/);
 });
 
+test("only exact updater keys are reserved", () => {
+  for (const key of ["jfPayload", "jfStatus", "jfSource", "jfMoved"]) assert.equal(core.isInternalKey(key), true, key);
+  for (const key of ["jfeedback", "jf", "autoEnhance", "feedbackOption", "rollNo"]) assert.equal(core.isInternalKey(key), false, key);
+});
+
+test("movedTo accepts a plain branch name and nothing else", () => {
+  assert.equal(core.parseUpdateInfo(goodInfo({ movedTo: "main" })).movedTo, "main");
+  assert.equal(core.parseUpdateInfo(goodInfo({ movedTo: "release/3.x" })).movedTo, "release/3.x");
+  for (const bad of ["../evil", "a b", "x?y=1", "https://evil.example", "-rf", "", 5]) {
+    assert.equal(core.parseUpdateInfo(goodInfo({ movedTo: bad })).movedTo, "", String(bad));
+  }
+  assert.equal(core.parseUpdateInfo(goodInfo()).movedTo, "");
+});
+
+test("update and mirror URLs", () => {
+  assert.equal(core.updateUrlFor("main"), `https://raw.githubusercontent.com/${core.REPO}/main/update.json`);
+  assert.equal(core.mirrorUrl("a".repeat(40), "content.js"), `https://cdn.jsdelivr.net/gh/${core.REPO}@${"a".repeat(40)}/content.js`);
+});
+
+test("planShellVersion forces a version bump when shell files changed", () => {
+  const previous = { shellVersion: "3.1.0", minShellVersion: "3.1.0" };
+  assert.deepEqual(core.planShellVersion({ shellChanged: false, manifestVersion: "3.1.0", previous }), { minShellVersion: "3.1.0" });
+  assert.match(core.planShellVersion({ shellChanged: true, manifestVersion: "3.1.0", previous }).error, /Bump/);
+  assert.deepEqual(core.planShellVersion({ shellChanged: true, manifestVersion: "3.2.0", previous }), { minShellVersion: "3.2.0" });
+  assert.deepEqual(core.planShellVersion({ shellChanged: true, manifestVersion: "3.2.0", previous, compatible: true }), { minShellVersion: "3.1.0" });
+});
+
+test("every shell and payload file exists, and they do not overlap", () => {
+  for (const name of core.SHELL_FILES) assert.ok(fs.existsSync(path.join(__dirname, "..", name)), name);
+  assert.deepEqual(core.SHELL_FILES.filter((n) => core.PAYLOAD_FILES.includes(n)), []);
+});
+
 test("every payload file exists in the repo", () => {
   for (const name of core.PAYLOAD_FILES) assert.ok(fs.existsSync(path.join(__dirname, "..", name)), name);
 });
@@ -73,25 +105,35 @@ test("every payload file exists in the repo", () => {
 
 const plain = (v) => JSON.parse(JSON.stringify(v)); // objects made inside vm contexts have a foreign prototype
 
-function loadShim() {
+function loadShim({ eager = false, ref = "abc" } = {}) {
   const sent = [];
-  const handlers = { message: [], disconnect: [] };
-  const port = {
-    postMessage: (m) => sent.push(m),
-    onMessage: { addListener: (fn) => handlers.message.push(fn) },
-    onDisconnect: { addListener: (fn) => handlers.disconnect.push(fn) }
+  const timers = [];
+  let handlers = { message: [], disconnect: [] };
+  let connects = 0;
+  const makePort = () => {
+    connects++;
+    handlers = { message: [], disconnect: [] };
+    return {
+      postMessage: (m) => sent.push(m),
+      onMessage: { addListener: (fn) => handlers.message.push(fn) },
+      onDisconnect: { addListener: (fn) => handlers.disconnect.push(fn) }
+    };
   };
-  const sandbox = { chrome: { runtime: { id: "x", connect: () => port } }, setTimeout: () => 0 };
+  const sandbox = { chrome: { runtime: { id: "x", connect: makePort } }, setTimeout: (fn) => timers.push(fn), __jfRef: ref, __jfEager: eager };
   sandbox.globalThis = sandbox;
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "..", "userscript-shim.js"), "utf8"), sandbox);
   const receive = (m) => handlers.message.forEach((fn) => fn(m));
-  return { sandbox, sent, receive, handlers };
+  const disconnect = () => handlers.disconnect.forEach((fn) => fn());
+  const runTimers = () => timers.splice(0).forEach((fn) => fn());
+  const requests = () => sent.filter((m) => m.t === "req");
+  return { sandbox, sent, receive, disconnect, runTimers, requests, connects: () => connects };
 }
 
 test("shim: storage calls round-trip through the port", async () => {
   const { sandbox, sent, receive } = loadShim();
   const pending = sandbox.chrome.storage.local.get("autoEnhance");
-  assert.deepEqual(plain(sent[0]), { t: "req", id: 1, op: "storage.get", args: ["autoEnhance"] });
+  assert.deepEqual(plain(sent[0]), { t: "hello", ref: "abc" }, "first message tells the worker which payload this page runs");
+  assert.deepEqual(plain(sent[1]), { t: "req", id: 1, op: "storage.get", args: ["autoEnhance"] });
   receive({ t: "res", id: 1, ok: true, result: { autoEnhance: false } });
   assert.deepEqual(plain(await pending), { autoEnhance: false });
 
@@ -119,4 +161,39 @@ test("shim: storage.onChanged forwards worker events", () => {
   sandbox.chrome.storage.onChanged.addListener((changes, area) => seen.push([changes, area]));
   receive({ t: "changed", changes: { feedbackOption: { newValue: "Agree" } } });
   assert.deepEqual(plain(seen), [[{ feedbackOption: { newValue: "Agree" } }, "local"]]);
+});
+
+test("shim: a request lost to a worker restart is retried once after reconnecting", async () => {
+  const { sandbox, receive, disconnect, runTimers, requests, connects } = loadShim();
+  const pending = sandbox.chrome.storage.local.get("rollNo");
+  assert.equal(requests().length, 1);
+  disconnect();
+  runTimers();
+  assert.equal(connects(), 2, "reconnected");
+  assert.equal(requests().length, 2, "request sent again");
+  receive({ t: "res", id: 1, ok: true, result: { rollNo: "21K-1234" } });
+  assert.deepEqual(plain(await pending), { rollNo: "21K-1234" });
+});
+
+test("shim: a second restart rejects instead of retrying forever", async () => {
+  const { sandbox, disconnect, runTimers } = loadShim();
+  const pending = sandbox.chrome.storage.local.get("x");
+  disconnect();
+  runTimers();
+  disconnect();
+  await assert.rejects(pending, /restarted/);
+});
+
+test("shim: stays disconnected when idle unless eager mode is on", () => {
+  const lazy = loadShim();
+  lazy.disconnect();
+  lazy.runTimers();
+  assert.equal(lazy.connects(), 1, "no reconnect loop while nothing is waiting");
+  lazy.sandbox.__jfReconnect();
+  assert.equal(lazy.connects(), 2, "worker can ask the page to reconnect");
+
+  const eager = loadShim({ eager: true });
+  eager.disconnect();
+  eager.runTimers();
+  assert.equal(eager.connects(), 2, "older Chrome reconnects by itself");
 });

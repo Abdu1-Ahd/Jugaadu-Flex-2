@@ -6,9 +6,26 @@
   const RAW_BASE = "https://raw.githubusercontent.com";
   const UPDATE_URL = `${RAW_BASE}/${REPO}/${BRANCH}/update.json`;
   const RELEASES_URL = `https://github.com/${REPO}`;
+  const MIRROR_BASE = "https://cdn.jsdelivr.net/gh";
 
   /** Files that update silently. Anything not listed needs a manual reload. */
   const PAYLOAD_FILES = ["content.js", "shared.css", "styles.css", "popup-ui.html", "popup.js"];
+
+  /** Files that make up the shell. Changing any of them needs a manual reload, so releases must say so. */
+  const SHELL_FILES = [
+    "manifest.json", "background.js", "updater-core.js", "userscript-shim.js", "popup.html",
+    "popup-shell.js", "sandbox.html", "sandbox-boot.js", "sandbox-bridge.js"
+  ];
+
+  /** Storage keys the updater owns. Page scripts and the popup UI can never read or write these. */
+  const INTERNAL_KEYS = ["jfPayload", "jfStatus", "jfSource", "jfMoved"];
+  const isInternalKey = (key) => INTERNAL_KEYS.includes(String(key));
+
+  const BRANCH_RE = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9._/-]{0,59}$/;
+
+  const updateUrlFor = (branch, rawBase = RAW_BASE, repo = REPO) => `${rawBase}/${repo}/${branch}/update.json`;
+  /** jsDelivr copy of a file, used only when raw.githubusercontent.com is unreachable. Hashes still apply. */
+  const mirrorUrl = (refOrBranch, name, repo = REPO) => `${MIRROR_BASE}/${repo}@${refOrBranch}/${name}`;
 
   /** Compare dotted versions: -1, 0 or 1. Missing parts count as 0. */
   function compareVersions(a, b) {
@@ -45,6 +62,7 @@
       minShellVersion: String(raw.minShellVersion || "0"),
       shellVersion: String(raw.shellVersion || "0"),
       disabled: raw.disabled === true,
+      movedTo: typeof raw.movedTo === "string" && BRANCH_RE.test(raw.movedTo) ? raw.movedTo : "",
       notes: typeof raw.notes === "string" ? raw.notes.slice(0, 300) : ""
     };
   }
@@ -64,6 +82,20 @@
     return { updateAvailable, required, version: info.shellVersion };
   }
 
+  /**
+   * Decide the shell version fields for a release.
+   * If shell files changed since the last release the manifest version must be bumped, and unless the change is
+   * backward compatible (`compatible`) older shells are held back from the new payload.
+   */
+  function planShellVersion({ shellChanged, manifestVersion, previous, compatible }) {
+    const keep = previous.minShellVersion || manifestVersion;
+    if (!shellChanged) return { minShellVersion: keep };
+    if (compareVersions(manifestVersion, previous.shellVersion || "0") <= 0) {
+      return { error: "Shell files changed since the last release. Bump \"version\" in manifest.json first." };
+    }
+    return { minShellVersion: compatible ? keep : manifestVersion };
+  }
+
   function fileUrl(info, name, rawBase = RAW_BASE, repo = REPO) {
     return `${rawBase}/${repo}/${info.ref}/${name}`;
   }
@@ -78,7 +110,8 @@
   }
 
   const api = {
-    REPO, BRANCH, RAW_BASE, UPDATE_URL, RELEASES_URL, PAYLOAD_FILES,
+    REPO, BRANCH, RAW_BASE, UPDATE_URL, RELEASES_URL, MIRROR_BASE, PAYLOAD_FILES, SHELL_FILES, INTERNAL_KEYS,
+    isInternalKey, updateUrlFor, mirrorUrl, planShellVersion,
     compareVersions, sha256Hex, parseUpdateInfo, needsPayloadUpdate, shellStatus, fileUrl, verifyFiles
   };
 
