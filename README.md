@@ -151,6 +151,7 @@ userscript-shim.js    chrome.* bridge for the user-script world
 popup.html            Popup shell: banner + sandboxed frame
 popup-shell.js        Shell that serves chrome.* to the sandboxed UI
 sandbox.html, sandbox-boot.js, sandbox-bridge.js   Sandboxed popup host
+storage-guard.js     Storage access rules shared by the service worker and popup shell
 --- silently updated files (listed in update.json) ---
 content.js            Page enhancements and calculations
 popup-ui.html         Popup UI

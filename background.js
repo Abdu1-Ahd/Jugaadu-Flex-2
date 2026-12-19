@@ -6,7 +6,7 @@
  * Chrome as user scripts. If the "Allow User Scripts" toggle is off, the bundled
  * copies run as ordinary content scripts instead, so nothing breaks.
  */
-importScripts("updater-core.js");
+importScripts("updater-core.js", "storage-guard.js");
 
 const { PAYLOAD_FILES, compareVersions, sha256Hex, parseUpdateInfo, needsPayloadUpdate, shellStatus, fileUrl, verifyFiles } = JFUpdater;
 
@@ -22,7 +22,8 @@ const RELAY_TIMEOUT_MS = 5 * 60 * 1000;
 const PAYLOAD_KEY = "jfPayload";
 const STATUS_KEY = "jfStatus";
 const SOURCE_KEY = "jfSource"; // optional {updateUrl, rawBase, repo} override for forks and tests
-const isInternalKey = (key) => String(key).startsWith("jf");
+const { isInternalKey, storageOps } = JFStorage;
+const errorText = (err) => String(err?.message || err);
 
 const ports = new Map(); // tabId -> port of the user-script world
 const relays = new Map(); // relay id -> { resolve, timer }
@@ -108,13 +109,15 @@ async function registerScripts() {
   }
 }
 
+const payloadCss = (payload) => `${payload.files["shared.css"]}\n${payload.files["styles.css"]}`;
+
 /** Inject the (remote) stylesheet for a page that asked for it. */
 async function injectCss(sender) {
   if (!sender.tab?.id) return;
   const payload = await loadPayload();
   await chrome.scripting.insertCSS({
     target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] },
-    css: `${payload.files["shared.css"]}\n${payload.files["styles.css"]}`
+    css: payloadCss(payload)
   });
 }
 
@@ -159,7 +162,7 @@ async function runUpdateCheck() {
     }
     await patchStatus({ shell, notes: info.notes, lastCheck: Date.now(), lastError: "", ...(applied ? { lastApplied: Date.now() } : {}) });
   } catch (err) {
-    await patchStatus({ lastCheck: Date.now(), lastError: String(err?.message || err) });
+    await patchStatus({ lastCheck: Date.now(), lastError: errorText(err) });
   }
 }
 
@@ -197,7 +200,7 @@ async function ensureInjected(tabId) {
   if (await userScriptsAvailable()) {
     if (!chrome.userScripts.execute) throw new Error("Reload the FlexStudent tab once to activate the update.");
     const shim = await readBundled("userscript-shim.js");
-    await chrome.scripting.insertCSS({ target: { tabId }, css: `${payload.files["shared.css"]}\n${payload.files["styles.css"]}` });
+    await chrome.scripting.insertCSS({ target: { tabId }, css: payloadCss(payload) });
     await chrome.userScripts.execute({ target: { tabId }, world: "USER_SCRIPT", js: [{ code: shim }, { code: payload.files["content.js"] }] });
     if (!(await waitForPort(tabId, 3000))) throw new Error("Reload the FlexStudent tab once to activate the update.");
   } else {
@@ -217,22 +220,6 @@ function relayToTab(tabId, msg) {
   });
 }
 
-const storageOps = {
-  async "storage.get"(keys) {
-    const result = await chrome.storage.local.get(keys ?? null);
-    for (const key of Object.keys(result)) if (isInternalKey(key)) delete result[key];
-    return result;
-  },
-  async "storage.set"(items) {
-    if (Object.keys(items || {}).some(isInternalKey)) throw new Error("Reserved storage key");
-    await chrome.storage.local.set(items);
-  },
-  async "storage.remove"(keys) {
-    if ([].concat(keys).some(isInternalKey)) throw new Error("Reserved storage key");
-    await chrome.storage.local.remove(keys);
-  }
-};
-
 chrome.runtime.onUserScriptConnect.addListener((port) => {
   const tabId = port.sender?.tab?.id;
   if (port.name !== "jf-content" || tabId == null || (port.sender.frameId || 0) !== 0) return;
@@ -245,7 +232,7 @@ chrome.runtime.onUserScriptConnect.addListener((port) => {
         if (!op) throw new Error("Unsupported operation");
         port.postMessage({ t: "res", id: m.id, ok: true, result: await op(...(m.args || [])) });
       } catch (err) {
-        port.postMessage({ t: "res", id: m.id, ok: false, error: String(err?.message || err) });
+        port.postMessage({ t: "res", id: m.id, ok: false, error: errorText(err) });
       }
     } else if (m.t === "msgRes") {
       const entry = relays.get(m.id);
@@ -285,7 +272,7 @@ const handlers = {
 chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   const handler = sender.id === chrome.runtime.id && handlers[m?.type];
   if (!handler) return false;
-  Promise.resolve(handler(m)).then(sendResponse, (err) => sendResponse({ error: String(err?.message || err) }));
+  Promise.resolve(handler(m)).then(sendResponse, (err) => sendResponse({ error: errorText(err) }));
   return true;
 });
 

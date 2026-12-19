@@ -2,7 +2,6 @@
 
 const frame = document.getElementById("ui");
 const FEE_HOST = "https://www.nu.edu.pk/";
-const hidden = (key) => String(key).startsWith("jf"); // updater internals are never exposed to the UI
 
 /** Runs inside the FlexStudent tab: click the matching nav link, else navigate directly. */
 function navigateInPage(targetRoutes) {
@@ -28,19 +27,7 @@ function navigateInPage(targetRoutes) {
 }
 
 const ops = {
-  async "storage.get"(keys) {
-    const result = await chrome.storage.local.get(keys ?? null);
-    for (const key of Object.keys(result)) if (hidden(key)) delete result[key];
-    return result;
-  },
-  async "storage.set"(items) {
-    if (Object.keys(items || {}).some(hidden)) throw new Error("Reserved storage key");
-    await chrome.storage.local.set(items);
-  },
-  async "storage.remove"(keys) {
-    if ([].concat(keys).some(hidden)) throw new Error("Reserved storage key");
-    await chrome.storage.local.remove(keys);
-  },
+  ...JFStorage.storageOps, // updater internals are never exposed to the UI
   async "tabs.sendMessage"(tabId, msg) {
     const res = await chrome.runtime.sendMessage({ type: "jf:relay", tabId, msg });
     if (res?.error) throw new Error(res.error);
@@ -50,7 +37,6 @@ const ops = {
   "tabs.update": (id, props) => chrome.tabs.update(id, props),
   "tabs.create": (props) => chrome.tabs.create(props),
   "windows.update": (id, props) => chrome.windows.update(id, props),
-  "tabs.sendMessage": (tabId, msg) => chrome.runtime.sendMessage({ type: "jf:relay", tabId, msg }),
   async "jf.ensure"(tabId) {
     const res = await chrome.runtime.sendMessage({ type: "jf:ensure", tabId });
     if (res?.error) throw new Error(res.error);
@@ -95,6 +81,14 @@ window.addEventListener("message", async (event) => {
 });
 
 async function sendUi() {
+  try {
+    await postUi();
+  } catch (err) {
+    showBanner(`Could not load the popup: ${err?.message || err}`, "Retry", () => window.location.reload());
+  }
+}
+
+async function postUi() {
   const [assets, bridge] = await Promise.all([
     chrome.runtime.sendMessage({ type: "jf:assets" }),
     fetch(chrome.runtime.getURL("sandbox-bridge.js")).then((r) => r.text())
