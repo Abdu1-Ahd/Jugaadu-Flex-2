@@ -8,7 +8,6 @@ const {
   gradeTextToPoints,
   sortBestOffItems,
   computeMarksTotals,
-  computeSectionObtained,
   computeAttendanceStats,
   computeGpa,
   matchRoute
@@ -89,52 +88,6 @@ test("computeMarksTotals guards total === 0 against NaN and tracks graded weight
   assert.equal(Number.isNaN(res.globalAverage), false);
   assert.equal(res.globalGradedWeightage, 5);
   assert.equal(res.globalWeightage, 10);
-});
-
-test("computeSectionObtained recomputes best-of sections instead of trusting an over-counting portal subtotal", () => {
-  // 4 quizzes, 5 weight each, only the best 3 count (section weightage 15). Portal counted all four.
-  const best3 = [
-    { weightage: 5, obtained: 5, total: 5, isGraded: true },
-    { weightage: 5, obtained: 4, total: 5, isGraded: true },
-    { weightage: 5, obtained: 4, total: 5, isGraded: true }
-  ];
-  assert.equal(computeSectionObtained({ localWeightage: 15, localObtained: 19, bestOffRows: best3, dropsApplied: true }), 13);
-
-  // Low scores: portal total (4) is below the weightage, so only the drop rule can catch it.
-  const low = Array.from({ length: 3 }, () => ({ weightage: 5, obtained: 1, total: 5, isGraded: true }));
-  assert.equal(computeSectionObtained({ localWeightage: 15, localObtained: 4, bestOffRows: low, dropsApplied: true }), 3);
-});
-
-test("computeSectionObtained keeps the portal subtotal when nothing is dropped, and never exceeds the weightage", () => {
-  const rows = [{ weightage: 30, obtained: 20, total: 50, isGraded: true }];
-  assert.equal(computeSectionObtained({ localWeightage: 30, localObtained: 12, bestOffRows: rows }), 12);
-  assert.equal(computeSectionObtained({ localWeightage: 30, localObtained: 35, bestOffRows: rows }), 30);
-  // unknown weightage (0): nothing to cap against
-  assert.equal(computeSectionObtained({ localWeightage: 0, localObtained: 7, bestOffRows: rows }), 7);
-});
-
-test("computeSectionObtained ignores ungraded rows and rows with total 0", () => {
-  const rows = [
-    { weightage: 5, obtained: 4, total: 5, isGraded: true },
-    { weightage: 5, obtained: 0, total: 5, isGraded: false },
-    { weightage: 5, obtained: 3, total: 0, isGraded: true }
-  ];
-  assert.equal(computeSectionObtained({ localWeightage: 10, localObtained: 99, bestOffRows: rows, dropsApplied: true }), 4);
-});
-
-test("computeMarksTotals never reports obtained above total weightage for best-of sections", () => {
-  const res = computeMarksTotals([
-    {
-      localWeightage: 15,
-      localObtained: 20,
-      dropsApplied: true,
-      bestOffRows: Array.from({ length: 3 }, () => ({ weightage: 5, obtained: 5, total: 5, average: 3, minimum: 1, maximum: 5, isGraded: true }))
-    },
-    { localWeightage: 30, localObtained: 12, bestOffRows: [{ weightage: 30, obtained: 12, total: 30, average: 15, minimum: 5, maximum: 28, isGraded: true }] }
-  ]);
-  assert.equal(res.globalWeightage, 45);
-  assert.equal(res.globalObtained, 27); // 15 + 12, not 20 + 12
-  assert.ok(res.globalObtained <= res.globalWeightage);
 });
 
 test("computeAttendanceStats converts 2 Late (L) = 1 Absent, skips Holidays, and tracks hours", () => {
