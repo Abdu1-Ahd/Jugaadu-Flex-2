@@ -1,14 +1,27 @@
 /* Jugaadu Flex 3.0 — Content Script & Pure Calculation Helpers */
 
+// Top-level bindings use `var` on purpose: this file can be injected twice into one page
+// (userscript + popup fallback), and `const`/`let` would throw "already declared" the second time.
 var DEFAULT_FEE_PER_CREDIT = 12000;
+var SAF = 2500; // semester activity fee, Rs.
+
+// Grade values that are not grade points.
+var GRADE_NONE = -1;
+var GRADE_S = -2;
+var GRADE_U = -3;
 
 var GRADE_MAP = {
   "A+": 4, A: 4, "A-": 3.67,
   "B+": 3.33, B: 3, "B-": 2.67,
   "C+": 2.33, C: 2, "C-": 1.67,
   "D+": 1.33, D: 1, F: 0, FA: 0,
-  S: -2, U: -3
+  S: GRADE_S, U: GRADE_U
 };
+
+/** True when the current FlexStudent page path contains `route` (lower case, e.g. "student/transcript"). */
+function onPage(route) {
+  return window.location.pathname.toLowerCase().includes(route);
+}
 
 function parseFloatOrZero(value) {
   const parsed = parseFloat(String(value ?? "").replace(/,/g, ""));
@@ -32,7 +45,7 @@ function extractCourseName(rawTitle) {
 
 function gradeTextToPoints(gradeText) {
   const key = String(gradeText || "").trim().toUpperCase();
-  return Object.hasOwn(GRADE_MAP, key) ? GRADE_MAP[key] : -1;
+  return Object.hasOwn(GRADE_MAP, key) ? GRADE_MAP[key] : GRADE_NONE;
 }
 
 /** Sort assessment items by graded status then percentage (obtained/total) descending and keep top `bestOff`. */
@@ -127,7 +140,7 @@ function computeGpa(semestersData) {
 
   for (const sem of semestersData) {
     for (const c of sem) {
-      if (c.gradeValue >= 0 || c.gradeValue === -2 || c.gradeValue === -3) {
+      if (c.gradeValue >= 0 || c.gradeValue === GRADE_S || c.gradeValue === GRADE_U) {
         courseLatest[c.code || c.name] = c;
       }
       if (c.gradeValue >= 0 && c.isCurrent) {
@@ -144,7 +157,7 @@ function computeGpa(semestersData) {
   for (const name of Object.keys(courseLatest)) {
     const c = courseLatest[name];
     crAtt += c.creditHours;
-    if (c.gradeValue > 0 || c.gradeValue === -2) {
+    if (c.gradeValue > 0 || c.gradeValue === GRADE_S) {
       crErnd += c.creditHours;
     }
     if (c.gradeValue >= 0) {
@@ -173,7 +186,7 @@ function getCountBestOff(rows, localWeightage) {
   return count;
 }
 
-const REDUCED_MOTION = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+var REDUCED_MOTION = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 function el(tag, cls, text) {
   const node = document.createElement(tag);
@@ -269,7 +282,7 @@ function buildTabLabelMap() {
 }
 
 function runMarks() {
-  if (!window.location.pathname.toLowerCase().includes("student/studentmarks")) {
+  if (!onPage("student/studentmarks")) {
     return { ok: false, message: "Open the Marks page first." };
   }
 
@@ -372,7 +385,7 @@ function runMarks() {
 }
 
 function runAttendance() {
-  if (!window.location.pathname.toLowerCase().includes("student/studentattendance")) {
+  if (!onPage("student/studentattendance")) {
     return { ok: false, message: "Open the Attendance page first." };
   }
 
@@ -438,9 +451,9 @@ function runAttendance() {
 
 function buildGradeSelect(currGrade) {
   const opts = [
-    ["-1", "-"], ["4", "A/A+"], ["3.67", "A-"], ["3.33", "B+"], ["3", "B"],
+    [String(GRADE_NONE), "-"], ["4", "A/A+"], ["3.67", "A-"], ["3.33", "B+"], ["3", "B"],
     ["2.67", "B-"], ["2.33", "C+"], ["2", "C"], ["1.67", "C-"],
-    ["1.33", "D+"], ["1", "D"], ["0", "F"], ["-2", "S"], ["-3", "U"]
+    ["1.33", "D+"], ["1", "D"], ["0", "F"], [String(GRADE_S), "S"], [String(GRADE_U), "U"]
   ];
   const sel = document.createElement("select");
   const norm = String(gradeTextToPoints(currGrade));
@@ -455,6 +468,13 @@ function buildGradeSelect(currGrade) {
 }
 
 /** Pulls "Roll No: 24F-0727" out of a Home-page document (or its text). */
+/** Best-effort write to chrome.storage.local; a failed write must not become an unhandled rejection. */
+function saveLocal(items) {
+  try {
+    Promise.resolve(globalThis.chrome?.storage?.local?.set(items)).catch(() => {});
+  } catch {}
+}
+
 function extractRollNo(docOrText) {
   const text = typeof docOrText === "string" ? docOrText : docOrText?.body?.textContent || "";
   return text.match(/Roll\s*No\.?\s*:?\s*(\d{2}[A-Z]-\d{4})/i)?.[1]?.toUpperCase() || null;
@@ -464,7 +484,7 @@ function extractRollNo(docOrText) {
 async function getRollNo() {
   const here = extractRollNo(document);
   if (here) {
-    chrome.storage?.local?.set({ rollNo: here });
+    saveLocal({ rollNo: here });
     return here;
   }
   const { rollNo } = (await chrome.storage?.local?.get("rollNo")) || {};
@@ -474,7 +494,7 @@ async function getRollNo() {
   try {
     const doc = await fetchDoc(home.getAttribute("href"));
     const fetched = extractRollNo(doc);
-    if (fetched) chrome.storage?.local?.set({ rollNo: fetched });
+    if (fetched) saveLocal({ rollNo: fetched });
     return fetched;
   } catch {
     return null;
@@ -488,16 +508,22 @@ async function fetchAdmitCardBlob() {
   return resp.blob();
 }
 
-async function downloadAdmitCard() {
-  const blob = await fetchAdmitCardBlob();
-  if (!blob) return { ok: false, message: "No admit card available right now." };
+/** Save a blob as a file through a temporary link. */
+function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = el("a");
   a.href = url;
-  a.download = `${(await getRollNo()) || "Student"}_AdmitCard.pdf`;
+  a.download = filename;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  return { ok: true, message: `Downloaded ${a.download}.` };
+}
+
+async function downloadAdmitCard() {
+  const blob = await fetchAdmitCardBlob();
+  if (!blob) return { ok: false, message: "No admit card available right now." };
+  const filename = `${(await getRollNo()) || "Student"}_AdmitCard.pdf`;
+  downloadBlob(blob, filename);
+  return { ok: true, message: `Downloaded ${filename}.` };
 }
 
 async function printAdmitCard() {
@@ -521,10 +547,9 @@ function enhanceAdmitPage() {
   if (!orig || document.getElementById("jugadu-admit-actions")) return;
   const wrap = el("div", "jugadu-admit-actions");
   wrap.id = "jugadu-admit-actions";
-  wrap.style.cssText = "display:flex;justify-content:center;gap:10px;margin-top:12px";
   for (const [label, run] of [["Download PDF", downloadAdmitCard], ["Print", printAdmitCard]]) {
     const btn = button(label);
-    btn.style.minWidth = "120px";
+    btn.classList.add("jugadu-admit-btn");
     btn.addEventListener("click", async () => {
       btn.disabled = true;
       const res = await run().catch(() => ({ ok: false, message: "Admit card request failed." }));
@@ -562,20 +587,14 @@ function exportTranscriptCsv(semestersData) {
     for (const c of sem) {
       const safeCode = `"${String(c.code || "").replace(/"/g, '""')}"`;
       const safeName = `"${String(c.name).replace(/"/g, '""')}"`;
-      const pts = c.gradeValue === -2 ? "S" : c.gradeValue === -3 ? "U" : c.gradeValue === -1 ? "I" : c.gradeValue;
+      const pts = c.gradeValue === GRADE_S ? "S" : c.gradeValue === GRADE_U ? "U" : c.gradeValue === GRADE_NONE ? "I" : c.gradeValue;
       lines.push(`Sem ${idx + 1},${safeCode},${safeName},${c.creditHours},${pts}`);
     }
   });
-  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "FlexStudent_Transcript.csv";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" }), "FlexStudent_Transcript.csv");
 }
 
-var NON_NUMERIC_GRADES = { "-2": "S", "-3": "U", "-1": "-" };
+var NON_NUMERIC_GRADES = { [GRADE_S]: "S", [GRADE_U]: "U", [GRADE_NONE]: "-" };
 
 function updateNextGradeCell(sel, next) {
   if (!sel || !next) return;
@@ -602,7 +621,7 @@ function parseSemesterRows(semEl, isCurrent) {
 }
 
 function runGpa() {
-  if (!window.location.pathname.toLowerCase().includes("student/transcript")) {
+  if (!onPage("student/transcript")) {
     return { ok: false, message: "Open the Transcript page first." };
   }
   if (document.getElementById("jugadu-transcript-col-btn")) {
@@ -642,6 +661,7 @@ function runGpa() {
   const cachedLastRows = parseSemesterRows(lastSemester, true).map((r) => ({ ...r, origValue: r.gradeValue }));
   const latestSemestersData = [...cachedPastSemesters, cachedLastRows];
   let cachedTranscript = false;
+  let resetBtn = null;
   const container = lastSemester.closest(".m-portlet__body") || lastSemester.parentElement;
   if (container) {
     const bar = el("div", "jugadu-toolbar");
@@ -662,7 +682,7 @@ function runGpa() {
       setTimeout(() => { csvBtn.textContent = "Export CSV"; }, 1500);
     });
 
-    const resetBtn = button("Reset");
+    resetBtn = button("Reset");
     resetBtn.id = "jugadu-transcript-reset-btn";
     resetBtn.disabled = true;
     resetBtn.addEventListener("click", () => {
@@ -693,7 +713,6 @@ function runGpa() {
         }
       }
     }
-    const resetBtn = document.getElementById("jugadu-transcript-reset-btn");
     if (resetBtn) resetBtn.disabled = !anyEdited;
 
     if (!cachedTranscript && typeof chrome !== "undefined" && chrome.storage?.local) {
@@ -703,8 +722,8 @@ function runGpa() {
       for (const sem of latestSemestersData) {
         for (const c of sem) {
           if (!c.code) continue;
-          if (c.gradeValue === -1 && (c.rawGrade === "I" || c.rawGrade === "-")) inProgressCodes.push(c.code);
-          else if (c.gradeValue > 0 || c.gradeValue === -2) completedCodes.push(c.code);
+          if (c.gradeValue === GRADE_NONE && (c.rawGrade === "I" || c.rawGrade === "-")) inProgressCodes.push(c.code);
+          else if (c.gradeValue > 0 || c.gradeValue === GRADE_S) completedCodes.push(c.code);
         }
       }
       chrome.storage.local.set({ transcriptCache: { completedCodes, inProgressCodes } });
@@ -739,7 +758,7 @@ function runGpa() {
 }
 
 async function runFee(passedFee) {
-  if (!window.location.pathname.toLowerCase().includes("student/tentativestudyplan")) {
+  if (!onPage("student/tentativestudyplan")) {
     return { ok: false, message: "Open the Tentative Study Plan page first." };
   }
 
@@ -764,7 +783,6 @@ async function runFee(passedFee) {
   const completedSet = new Set(transcriptCache?.completedCodes || []);
   const inProgressSet = new Set(transcriptCache?.inProgressCodes || []);
   let remainingCredits = 0;
-  const SAF = 2500;
 
   for (const heading of headings) {
     let table = heading.nextElementSibling;
@@ -866,13 +884,13 @@ function selectOptionInQuestions(root, option) {
 }
 
 function runFeedbackSingle(option, remember = true) {
-  if (!window.location.pathname.toLowerCase().includes("student/feedbackquestions")) {
+  if (!onPage("student/feedbackquestions")) {
     return { ok: false, message: "Open a Feedback Questions page or Course Feedback list." };
   }
   const count = selectOptionInQuestions(document, option);
   if (count === 0) return { ok: false, message: "No feedback questions found on this page." };
   // Remembered so the next course's form is pre-filled; never submits.
-  if (remember) globalThis.chrome?.storage?.local?.set({ feedbackOption: option });
+  if (remember) saveLocal({ feedbackOption: option });
   // Scrolling to the Submit button works even if an inner container is the one that scrolls.
   const submit = document.querySelector('form[action*="SubmitFeedback" i] [type="submit"]');
   if (submit) submit.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -880,7 +898,7 @@ function runFeedbackSingle(option, remember = true) {
   return { ok: true, message: `Selected "${option}" for ${count} question(s).` };
 }
 
-let bulkFeedbackBusy = false;
+var bulkFeedbackBusy = false;
 
 async function fetchDoc(url, opts = {}) {
   const resp = await fetch(url, { credentials: "same-origin", signal: AbortSignal.timeout(20000), ...opts });
@@ -888,7 +906,7 @@ async function fetchDoc(url, opts = {}) {
   return new DOMParser().parseFromString(await resp.text(), "text/html");
 }
 
-const postForm = (body) => ({
+var postForm = (body) => ({
   method: "POST",
   headers: { "Content-Type": "application/x-www-form-urlencoded" },
   body
@@ -911,7 +929,7 @@ async function submitCourseFeedback(button, option) {
 }
 
 async function runBulkFeedback(option) {
-  if (!window.location.pathname.toLowerCase().includes("student/coursefeedback")) {
+  if (!onPage("student/coursefeedback")) {
     return runFeedbackSingle(option);
   }
   if (bulkFeedbackBusy) {

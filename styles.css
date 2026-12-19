@@ -293,3 +293,12 @@
 .jugadu-feedback-bar .jf-btn[hidden] {
   display: none;
 }
+
+/* Admit card page: Download PDF / Print buttons */
+.jugadu-admit-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.jugadu-admit-btn { min-width: 120px; }

@@ -3,6 +3,9 @@
 const FEE_URL = "https://www.nu.edu.pk/Admissions/FeeStructure";
 const FEE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const DEFAULT_FEE = 12000;
+const DEFAULT_FEE_INFO = { feePerCredit: DEFAULT_FEE, updatedAt: null, source: "default", stale: true };
+const FLEX_HOST = "flexstudent.nu.edu.pk";
+const FLEX_ORIGIN = `https://${FLEX_HOST}`;
 
 /** Parse per-credit-hour tuition fee from nu.edu.pk/Admissions/FeeStructure HTML. */
 function parseFeeFromHtml(htmlText, degreeHint = "BS") {
@@ -76,7 +79,7 @@ let activeFlexTab = null;
 function flexUrl(tab) {
   try {
     const url = new URL(tab.url);
-    return url.hostname === "flexstudent.nu.edu.pk" ? url : null;
+    return url.hostname === FLEX_HOST ? url : null;
   } catch {
     return null;
   }
@@ -91,7 +94,7 @@ async function getFlexTab() {
   }
   const url = flexUrl(tab);
   if (!url) {
-    setStatus("Open flexstudent.nu.edu.pk first.", "err");
+    setStatus(`Open ${FLEX_HOST} first.`, "err");
     return null;
   }
   activeFlexTab = { tab, url };
@@ -131,7 +134,7 @@ async function fetchFeePerCredit(forceRefresh = false, prefetched = null) {
     if (feeCache?.feePerCredit) {
       return { ...feeCache, stale: true };
     }
-    return { feePerCredit: DEFAULT_FEE, updatedAt: null, source: "default", stale: true };
+    return DEFAULT_FEE_INFO;
   }
 }
 
@@ -186,12 +189,12 @@ async function initPopup() {
   // Open button: jump to an existing Flex tab instead of opening a duplicate.
   document.getElementById("open-flex")?.addEventListener("click", async (e) => {
     e.preventDefault(); // must be sync, before any await, or the link already opened
-    const [existing] = await chrome.tabs.query({ url: "*://flexstudent.nu.edu.pk/*" });
+    const [existing] = await chrome.tabs.query({ url: `*://${FLEX_HOST}/*` });
     if (existing) {
       await chrome.tabs.update(existing.id, { active: true });
       await chrome.windows.update(existing.windowId, { focused: true });
     } else {
-      await chrome.tabs.create({ url: "https://flexstudent.nu.edu.pk" });
+      await chrome.tabs.create({ url: FLEX_ORIGIN });
     }
     closePopup();
   });
@@ -212,7 +215,7 @@ async function initPopup() {
     });
   }
 
-  renderFeeMeta(feeCache?.feePerCredit ? feeCache : { feePerCredit: DEFAULT_FEE, updatedAt: null, source: "default", stale: true });
+  renderFeeMeta(feeCache?.feePerCredit ? feeCache : DEFAULT_FEE_INFO);
   if (feeCache?.feePerCredit) currentFeeInfo = feeCache;
 
   let onFlex = false;
@@ -274,10 +277,12 @@ if (typeof document !== "undefined") {
     if (!inactive || !activeFlexTab) return;
     const routes = inactive.dataset.route.split(",").map((r) => r.trim()).filter(Boolean);
 
+    // The shell falls back to a plain navigation itself when it cannot click the page's own link.
     try {
       await chrome.jf.navigateToRoutes(activeFlexTab.tab.id, routes);
-    } catch {
-      chrome.tabs.update(activeFlexTab.tab.id, { url: `https://flexstudent.nu.edu.pk${routes[0]}` });
+    } catch (err) {
+      setStatus(`Could not open the page: ${err.message}`, "err");
+      return;
     }
     closePopup();
   });
@@ -313,6 +318,11 @@ if (typeof document !== "undefined") {
   });
 
   let confirmTimer = null;
+  const resetConfirm = (btn) => {
+    clearTimeout(confirmTimer);
+    delete btn.dataset.confirmOpt;
+    btn.textContent = "Fill Feedback";
+  };
   document.getElementById("feedback-form")?.addEventListener("submit", (e) => {
     e.preventDefault();
     const input = document.querySelector('input[name="feedback-radio"]:checked');
@@ -323,21 +333,14 @@ if (typeof document !== "undefined") {
     const btn = e.currentTarget.querySelector('button[type="submit"]');
     const isBulk = activeFlexTab?.url.pathname.toLowerCase().includes("coursefeedback");
     if (isBulk && btn && btn.dataset.confirmOpt !== input.value) {
-      clearTimeout(confirmTimer);
+      resetConfirm(btn);
       btn.dataset.confirmOpt = input.value;
       btn.textContent = "Confirm: Submit All Pending?";
       setStatus(`Click again to submit "${input.value}" for all pending courses.`, "info");
-      confirmTimer = setTimeout(() => {
-        delete btn.dataset.confirmOpt;
-        btn.textContent = "Fill Feedback";
-      }, 4000);
+      confirmTimer = setTimeout(() => resetConfirm(btn), 4000);
       return;
     }
-    if (btn) {
-      clearTimeout(confirmTimer);
-      delete btn.dataset.confirmOpt;
-      btn.textContent = "Fill Feedback";
-    }
+    if (btn) resetConfirm(btn);
     dispatchAction("runFeedback", { option: input.value });
   });
 }

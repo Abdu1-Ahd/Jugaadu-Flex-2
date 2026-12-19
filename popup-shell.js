@@ -52,7 +52,6 @@ const ops = {
   "tabs.update": (id, props) => chrome.tabs.update(id, props),
   "tabs.create": (props) => chrome.tabs.create(props),
   "windows.update": (id, props) => chrome.windows.update(id, props),
-  "tabs.sendMessage": (tabId, msg) => chrome.runtime.sendMessage({ type: "jf:relay", tabId, msg }),
   async "jf.ensure"(tabId) {
     const res = await chrome.runtime.sendMessage({ type: "jf:ensure", tabId });
     if (res?.error) throw new Error(res.error);

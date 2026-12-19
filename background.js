@@ -21,6 +21,8 @@ const ALARM = "jf-update-check";
 const CHECK_EVERY_MIN = 180;
 const RELAY_TIMEOUT_MS = 5 * 60 * 1000;
 const KEEP_ALIVE_MS = 20 * 1000; // keeps the worker running during long page actions
+const errorText = (err) => String(err?.message || err);
+const payloadCss = (payload) => `${payload.files["shared.css"]}\n${payload.files["styles.css"]}`;
 const PAYLOAD_KEY = "jfPayload";
 const STATUS_KEY = "jfStatus";
 const SOURCE_KEY = "jfSource"; // optional {updateUrl, rawBase, repo, paused} override for forks, tests and local development
@@ -134,7 +136,7 @@ async function doRegister() {
     }
     await patchStatus({ mode, registerError: "" });
   } catch (err) {
-    await patchStatus({ mode, registerError: String(err?.message || err) });
+    await patchStatus({ mode, registerError: errorText(err) });
     throw err;
   }
 }
@@ -156,7 +158,7 @@ async function injectCss(sender) {
   const payload = await loadPayload();
   await chrome.scripting.insertCSS({
     target: { tabId: sender.tab.id, frameIds: [sender.frameId || 0] },
-    css: `${payload.files["shared.css"]}\n${payload.files["styles.css"]}`
+    css: payloadCss(payload)
   });
 }
 
@@ -228,7 +230,7 @@ async function runUpdateCheck() {
     }
     await patchStatus({ shell, notes: info.notes, lastCheck: Date.now(), lastSuccess: Date.now(), lastError: "", ...(applied ? { lastApplied: Date.now() } : {}) });
   } catch (err) {
-    await patchStatus({ lastCheck: Date.now(), lastError: String(err?.message || err) });
+    await patchStatus({ lastCheck: Date.now(), lastError: errorText(err) });
   }
 }
 
@@ -272,7 +274,7 @@ async function ensureInjected(tabId) {
   const payload = await loadPayload();
   if (await userScriptsReady()) {
     if (!chrome.userScripts.execute) throw new Error("Reload the FlexStudent tab once to activate the update.");
-    await chrome.scripting.insertCSS({ target: { tabId }, css: `${payload.files["shared.css"]}\n${payload.files["styles.css"]}` });
+    await chrome.scripting.insertCSS({ target: { tabId }, css: payloadCss(payload) });
     await chrome.userScripts.execute({ target: { tabId }, world: "USER_SCRIPT", js: await mainScriptCode(payload) });
     if (!(await waitForPort(tabId, 3000))) throw new Error("Reload the FlexStudent tab once to activate the update.");
   } else {
@@ -338,7 +340,7 @@ chrome.runtime.onUserScriptConnect?.addListener((port) => {
         if (!op) throw new Error("Unsupported operation");
         port.postMessage({ t: "res", id: m.id, ok: true, result: await op(...(m.args || [])) });
       } catch (err) {
-        port.postMessage({ t: "res", id: m.id, ok: false, error: String(err?.message || err) });
+        port.postMessage({ t: "res", id: m.id, ok: false, error: errorText(err) });
       }
     } else if (m.t === "msgRes") {
       const entry = relays.get(m.id);
@@ -385,7 +387,7 @@ const handlers = {
 chrome.runtime.onMessage.addListener((m, sender, sendResponse) => {
   const handler = sender.id === chrome.runtime.id && handlers[m?.type];
   if (!handler) return false;
-  Promise.resolve(handler(m)).then(sendResponse, (err) => sendResponse({ error: String(err?.message || err) }));
+  Promise.resolve(handler(m)).then(sendResponse, (err) => sendResponse({ error: errorText(err) }));
   return true;
 });
 
