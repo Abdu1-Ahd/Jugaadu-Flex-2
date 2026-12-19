@@ -1,0 +1,17 @@
+{
+  "name": "jugaadu-flex",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Developer tooling for the Jugaadu Flex Chrome extension. The extension itself has no dependencies; its version lives in manifest.json.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node scripts/build.js",
+    "check": "node scripts/build.js --check && node scripts/check-version.js && node scripts/syntax-check.js",
+    "test": "node --test tests/logic.test.js tests/updater.test.js tests/tooling.test.js",
+    "test:dom": "node tests/dom/pages.dom.js",
+    "test:e2e": "node tests/e2e/update.e2e.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.48.0"
+  }
+}
