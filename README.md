@@ -1,6 +1,6 @@
 # Jugaadu-Flex-2.0
 
-This is a Chrome extension that allows you to view your Grand Total Marks (client side calculation), Select feedback with a single clock in flex student portal easily and calculates SGPA (current semester) and updates CGPA. Also You can toggle dark/light mode and also you can see fees of each semester (without student fess, only courses with credit hours). Contributions and recommendations are welcome.
+This is a Chrome extension that allows you to view your Grand Total Marks (client side calculation), Select feedback with a single click in flex student portal easily and calculates SGPA (current semester) and updates CGPA. Also you can see fees of each semester (without student fees, only courses with credit hours). Contributions and recommendations are welcome.
 
 <p align="center">
   <img width="273" height="408" alt="image" src="https://github.com/user-attachments/assets/e4513911-7de0-4001-8572-be3b6ac24737" />
@@ -10,10 +10,9 @@ This is a Chrome extension that allows you to view your Grand Total Marks (clien
 Follow this installation procedure to get started with the extension. The installation is dependency free and only requires Chrome.
 
 * Clone this repository.
-* Unzip the folder.
 * Visit  ```chrome://extensions/```.
 * Enable developer mode.
-* Click on ```Load unpacked``` and select the unzipped folder.
+* Click on ```Load unpacked``` and select the cloned folder.
 
 ## Usage
 ### Marks
@@ -40,12 +39,6 @@ Follow this installation procedure to get started with the extension. The instal
 
 <p align="center">
   <img src="https://github.com/fahadsheikh003/Jugaadu-Flex-2.0/assets/87650614/2f3f1407-7284-41d4-8fb3-fb6735b6cb98" />
-</p>
-
-### Dark Mode
-* You can simply click on ```toggle dark/light mode``` button to switch between dark mode and light mode
-<p align="center">
-  <img width="1908" height="798" alt="image" src="https://github.com/user-attachments/assets/12ac7b72-420c-4261-83ff-53f0a945c62d" />
 </p>
 
 ### Fees calculator
