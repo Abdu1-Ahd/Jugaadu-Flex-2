@@ -197,3 +197,82 @@ test("shim: stays disconnected when idle unless eager mode is on", () => {
   eager.runTimers();
   assert.equal(eager.connects(), 2, "older Chrome reconnects by itself");
 });
+
+/* ---- the real service worker against a stale mirror ---- */
+
+/** Load background.js with stand-ins for chrome.* and the network; returns a function that runs one update check. */
+function loadWorker({ cachedBuild, highestBuild, github, mirror }) {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const vm = require("node:vm");
+  const read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+  const files = Object.fromEntries(core.PAYLOAD_FILES.map((n) => [n, `installed ${n}`]));
+  const version = JSON.parse(read("manifest.json")).version;
+  const store = { jfPayload: { ref: "1111111", build: cachedBuild, files, hashes: {}, shellVersion: version } };
+  if (highestBuild) store.jfStatus = { highestBuild };
+  let onMessage;
+  const event = { addListener() {} };
+  const chrome = {
+    runtime: {
+      id: "test", getManifest: () => ({ version }), getURL: (f) => `ext://${f}`,
+      onMessage: { addListener: (fn) => (onMessage = fn) }, onInstalled: event, onStartup: event
+    },
+    alarms: { onAlarm: event, create() {} },
+    scripting: { async registerContentScripts() {}, async unregisterContentScripts() {} },
+    storage: {
+      onChanged: event,
+      local: {
+        get: async (keys) => Object.fromEntries([].concat(keys).filter((k) => k in store).map((k) => [k, store[k]])),
+        set: async (items) => Object.assign(store, items),
+        remove: async (key) => delete store[key]
+      }
+    }
+  };
+  const release = async (build) => {
+    const remote = Object.fromEntries(core.PAYLOAD_FILES.map((n) => [n, `build ${build} ${n}`]));
+    const hashes = {};
+    for (const n of core.PAYLOAD_FILES) hashes[n] = await core.sha256Hex(remote[n]);
+    return { info: { schema: 1, build, ref: `${build}`.repeat(7), files: hashes }, remote };
+  };
+  const fetch = async (url) => {
+    const fromMirror = url.startsWith(core.MIRROR_BASE);
+    const build = fromMirror ? mirror : github;
+    if (build === undefined) throw new Error("unreachable");
+    const { info, remote } = await release(build);
+    const name = url.split("/").pop();
+    const body = name === "update.json" ? JSON.stringify(info) : remote[name];
+    return { ok: true, text: async () => body };
+  };
+  const context = vm.createContext({
+    chrome, fetch, navigator: { userAgent: "Chrome/140" }, console, crypto, TextEncoder, AbortSignal, setTimeout, clearTimeout, setInterval, clearInterval
+  });
+  context.importScripts = (f) => vm.runInContext(read(f), context);
+  vm.runInContext(read("background.js"), context);
+  return async () => {
+    const status = await new Promise((resolve) => onMessage({ type: "jf:check" }, { id: "test" }, resolve));
+    return { build: store.jfPayload.build, error: status.lastError };
+  };
+}
+
+test("an out-of-date mirror cannot downgrade an install", async () => {
+  const check = loadWorker({ cachedBuild: 5, mirror: 3 });
+  const result = await check();
+  assert.equal(result.build, 5);
+  assert.match(result.error, /backup copy/);
+});
+
+test("a newer mirror release is applied when GitHub is unreachable", async () => {
+  assert.deepEqual(await loadWorker({ cachedBuild: 5, mirror: 6 })(), { build: 6, error: "" });
+});
+
+test("a rollback published on GitHub itself is still applied", async () => {
+  assert.deepEqual(await loadWorker({ cachedBuild: 5, github: 3, mirror: 6 })(), { build: 3, error: "" });
+});
+
+test("the update button opens the branch that has the updater", () => {
+  assert.equal(core.RELEASES_URL, `https://github.com/${core.REPO}/tree/${core.BRANCH}`);
+});
+
+test("the newest build seen is remembered across a reload of the extension", async () => {
+  assert.equal((await loadWorker({ cachedBuild: 0, highestBuild: 5, mirror: 3 })()).build, 0);
+});

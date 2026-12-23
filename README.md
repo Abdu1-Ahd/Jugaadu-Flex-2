@@ -7,7 +7,7 @@
 **FlexStudent, but with the missing parts filled in.**
 
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-4285F4?logo=googlechrome&logoColor=white)
-![Version](https://img.shields.io/badge/version-3.2.0-00adef)
+![Version](https://img.shields.io/badge/version-3.3.0-00adef)
 ![Vanilla JS](https://img.shields.io/badge/vanilla-JS-F7DF1E?logo=javascript&logoColor=black)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-A1C83C)
 

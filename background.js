@@ -8,7 +8,7 @@
  */
 importScripts("updater-core.js");
 
-const { PAYLOAD_FILES, compareVersions, sha256Hex, parseUpdateInfo, needsPayloadUpdate, shellStatus, fileUrl, verifyFiles, isInternalKey } = JFUpdater;
+const { PAYLOAD_FILES, compareVersions, sha256Hex, parseUpdateInfo, isStaleMirror, needsPayloadUpdate, shellStatus, fileUrl, verifyFiles, isInternalKey } = JFUpdater;
 
 const INSTALLED_VERSION = chrome.runtime.getManifest().version;
 const CHROME_MAJOR = parseInt((/Chrome\/(\d+)/.exec(navigator.userAgent) || [])[1], 10) || 0;
@@ -202,16 +202,26 @@ async function runUpdateCheck() {
   const source = await getSource();
   if (source.paused) return; // development switch: keep the bundled files
   try {
-    const manifestUrls = [source.updateUrl];
-    if (source.useMirror) manifestUrls.push(JFUpdater.mirrorUrl(source.branch, "update.json"));
-    const info = parseUpdateInfo(JSON.parse(await fetchFirst(manifestUrls)));
+    let fromMirror = false;
+    let manifestText;
+    try {
+      manifestText = await fetchText(source.updateUrl);
+    } catch (err) {
+      if (!source.useMirror) throw err;
+      fromMirror = true;
+      manifestText = await fetchText(JFUpdater.mirrorUrl(source.branch, "update.json"));
+    }
+    const info = parseUpdateInfo(JSON.parse(manifestText));
     if (!info) throw new Error("update.json is invalid");
+    const cached = await loadPayload();
+    // highestBuild survives a reload of the extension, which resets the cached payload to the bundled files.
+    const newestBuild = Math.max(cached.build || 0, (await getStatus()).highestBuild || 0);
+    if (isStaleMirror(info, newestBuild, fromMirror)) throw new Error("The backup copy of update.json is out of date");
     if (info.movedTo && info.movedTo !== source.branch && source.useMirror) {
       await chrome.storage.local.set({ [MOVED_KEY]: info.movedTo }); // future checks follow the new branch
     }
 
     const shell = shellStatus(info, INSTALLED_VERSION);
-    const cached = await loadPayload();
     let applied = false;
 
     if (!shell.required && needsPayloadUpdate(info, cached)) {
@@ -228,7 +238,7 @@ async function runUpdateCheck() {
       await registerScripts();
       applied = true;
     }
-    await patchStatus({ shell, notes: info.notes, lastCheck: Date.now(), lastSuccess: Date.now(), lastError: "", ...(applied ? { lastApplied: Date.now() } : {}) });
+    await patchStatus({ shell, notes: info.notes, lastCheck: Date.now(), lastSuccess: Date.now(), lastError: "", highestBuild: Math.max(newestBuild, info.build), ...(applied ? { lastApplied: Date.now() } : {}) });
   } catch (err) {
     await patchStatus({ lastCheck: Date.now(), lastError: errorText(err) });
   }
