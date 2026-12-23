@@ -213,7 +213,11 @@ function computeSectionStats(rows, totalWeight, hasBestOf) {
     average: add("average"),
     minimum: add("minimum"),
     maximum: add("maximum"),
-    partial: picked.length < own.length || picked.some((r) => r.minimum === null || r.maximum === null)
+    // Class data only, so the "*" is the same on every account. A row with no class figures at all
+    // just hasn't been published; one with a min or max but no average has a gap.
+    partial:
+      picked.some((r) => r.minimum === null || r.maximum === null) ||
+      (picked.length < count && rows.some((r) => r.average === null && (r.minimum !== null || r.maximum !== null)))
   };
 }
 

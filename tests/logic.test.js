@@ -178,6 +178,23 @@ test("card totals keep every decimal; rounding happens only on display", () => {
   assert.equal(computeMarksTotals([card, card, card]).globalAverage, 1); // 0.99 if each card were rounded first
 });
 
+test("class figures are identical whatever the student's own marks are", () => {
+  // Same class data, every combination of own marks: high, low, zero or not marked.
+  const classRows = [[8, 2, 10], [7, 1, 9], [5, 0, 10], [null, null, null]];
+  for (const hasBestOf of [true, false]) {
+    const seen = new Set();
+    for (let n = 0; n < 4 ** classRows.length; n++) {
+      const rows = classRows.map(([average, minimum, maximum], i) => {
+        const obtained = [10, 3, 0, null][Math.floor(n / 4 ** i) % 4];
+        return { weightage: 5, total: 10, average, minimum, maximum, obtained: obtained ?? 0, isGraded: obtained !== null };
+      });
+      const { average, minimum, maximum, partial, bestOf } = computeSectionStats(rows, 15, hasBestOf);
+      seen.add(JSON.stringify({ average, minimum, maximum, partial, bestOf }));
+    }
+    assert.equal(seen.size, 1, [...seen].join(" "));
+  }
+});
+
 test("computeMarksTotals sums the section totals", () => {
   const stats = { average: 3, minimum: 1, maximum: 5, gradedWeight: 4, partial: false };
   const res = computeMarksTotals([
