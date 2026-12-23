@@ -16,7 +16,7 @@ const { pickBest,extractRollNo, logError } = require("../content.js");
 /* ---- build ---- */
 
 test("content.js is exactly what src/content/ builds (run `npm run build` if this fails)", () => {
-  assert.equal(read("content.js"), buildContent());
+  assert.equal(read("content.js").replace(/\r\n/g, "\n"), buildContent());
 });
 
 test("every source module has an ordering prefix and starts with a documenting comment or code, not blank lines", () => {
@@ -104,4 +104,17 @@ test("releaseProblems accepts a matching release and rejects a wrong hash, ref o
   assert.match(releaseProblems(release, readAtRef, () => false)[0], /not in this branch/);
   assert.match(releaseProblems(release, () => { throw new Error("gone"); }, () => true)[0], /does not exist/);
   assert.match(releaseProblems({ schema: 2 }, readAtRef, () => true)[0], /not a valid release/);
+});
+
+test("the build check passes on a Windows checkout with CRLF line endings", (t) => {
+  const os = require("node:os");
+  const { execFileSync } = require("node:child_process");
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), "jf-crlf-"));
+  t.after(() => fs.rmSync(copy, { recursive: true, force: true }));
+  const sources = fs.readdirSync(path.join(root, "src", "content")).map((n) => `src/content/${n}`);
+  for (const file of ["scripts/build.js", "content.js", ...sources]) {
+    fs.mkdirSync(path.dirname(path.join(copy, file)), { recursive: true });
+    fs.writeFileSync(path.join(copy, file), read(file).replace(/\r?\n/g, "\r\n"));
+  }
+  assert.doesNotThrow(() => execFileSync(process.execPath, [path.join(copy, "scripts", "build.js"), "--check"], { stdio: "pipe" }));
 });
