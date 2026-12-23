@@ -40,7 +40,9 @@ Grand totals · Attendance overview · What-if GPA · Fee projection · Feedback
 
 No build step, no dependencies. Just Chrome (or another Chromium browser).
 
-1. Clone this repository, or download the ZIP and unzip it.
+1. Get the **`v3.0` branch** (the repository's default branch is an older version without these features):
+   - [download the `v3.0` ZIP](https://github.com/Abdu1-Ahd/Jugaadu-Flex-2/archive/refs/heads/v3.0.zip) and unzip it, or
+   - `git clone -b v3.0 https://github.com/Abdu1-Ahd/Jugaadu-Flex-2.git`
 2. Open `chrome://extensions/`.
 3. Turn on **Developer mode**.
 4. Click **Load unpacked** and select the project folder (the one containing `manifest.json`).
@@ -71,10 +73,10 @@ Once installed, the extension keeps itself current without the Chrome Web Store.
 
 ### 📊 Marks
 
-Open `/Student/StudentMarks`. Every course gets its **Grand Total Marks** row filled in, plus an **Overview** table (obtained, class average, graded weightage). Best-of rules are applied by percentage.
+Open `/Student/StudentMarks`. Every course gets its **Grand Total Marks** row filled in, plus an **Overview** table (obtained, class average, graded weightage). Each section card gets its class figures filled in, and a card with a best-of rule says so in its title, for example **(Best 3 of 4)**.
 
 > [!NOTE]
-> Your own totals come straight from your marks. Class **average, minimum and maximum** are *estimates* built from the per-assessment statistics on the page, because other students' data isn't available.
+> Your own totals come straight from your marks. Class **average, minimum and maximum** are *estimates* built from the per-assessment statistics on the page, because other students' data isn't available. A **\*** after a class figure means Flex has not published everything it is built from.
 
 ### 🗓️ Attendance
 
@@ -89,7 +91,7 @@ Open `/Student/Transcript`.
 - Toolbar: **Single / Two Columns**, **Export CSV**, **Reset**.
 
 <div align="center">
-<img alt="GPA calculator" src="https://github.com/fahadsheikh003/Jugaadu-Flex-2.0/assets/87650614/2f3f1407-7284-41d4-8fb3-fb6735b6cb98">
+<img width="600" alt="Transcript with grade dropdowns, updated SGPA and CGPA, and the toolbar" src="docs/gpa.png">
 </div>
 
 ### 💰 Study plan & fees
@@ -130,7 +132,8 @@ Compact sidebar, no more topbar overlap on narrow windows, a fixed double-arrow 
 ## 🔒 Privacy & permissions
 
 - Talks only to `flexstudent.nu.edu.pk` (using your existing session), `www.nu.edu.pk` (fee rate) and GitHub (`raw.githubusercontent.com`, with `cdn.jsdelivr.net` as a backup) to check for updates every few hours. Update checks send no personal data. No analytics, no other third-party servers.
-- Stores settings and caches locally in `chrome.storage.local`: auto-run, feedback choice, fee rate, degree level and completed/in-progress course codes.
+- Stores settings and caches locally in `chrome.storage.local`: auto-run, feedback choice, fee rate, degree level, your roll number (used to name the admit card file) and completed/in-progress course codes.
+- While a FlexStudent tab is open, it reloads that page in the background every 10 minutes so that you are not signed out for being idle. This happens even with Auto-run off. It stops once you are signed out. On a shared computer, sign out when you are done.
 - Does not run on login pages.
 
 | Permission | Why |
@@ -173,7 +176,7 @@ npm test            # unit tests (Node.js only, nothing to install)
 npm run check       # content.js is current, README version matches manifest.json, files parse
 ```
 
-Browser tests need Playwright (`npm install`):
+Browser tests need Playwright (`npm ci`):
 
 ```bash
 npm run test:dom    # page enhancers on synthetic pages (tests/fixtures)

@@ -6,7 +6,7 @@ Thanks for helping. The project is dependency-free for users; the tooling below 
 
 ```bash
 git clone <your fork> && cd Jugaadu-Flex-2
-npm install            # only needed for the browser tests (Playwright)
+npm ci                 # only needed for the browser tests (Playwright)
 ```
 
 Load the folder with **Load unpacked** on `chrome://extensions/` (see the README).
