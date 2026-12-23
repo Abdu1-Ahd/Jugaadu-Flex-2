@@ -71,10 +71,19 @@
   padding: 14px 18px;
 }
 
+#jugadu-fee-summary .jugadu-summary-table,
+#jugadu-attendance-summary .jugadu-summary-table {
+  font-size: 0.88rem;
+}
+
+#jugadu-marks-summary > .jugadu-overview-header {
+  background: rgba(0, 0, 0, 0.03);
+  padding: 0.75rem 1.25rem;
+}
+
 .jugadu-summary-table {
   width: 100%;
   margin-bottom: 0;
-  font-size: 0.88rem;
   font-variant-numeric: tabular-nums;
 }
 
@@ -84,13 +93,13 @@
   vertical-align: middle;
 }
 
-#jugadu-marks-summary .jugadu-summary-table td:first-child,
 #jugadu-attendance-summary .jugadu-summary-table td:first-child {
   text-align: center !important;
   padding-left: 3rem !important;
 }
 
-.jugadu-summary-table thead th {
+.jugadu-att-table thead th,
+#jugadu-fee-summary thead th {
   background: #269ef4;
   color: #ffffff;
   border-color: #269ef4;
@@ -105,11 +114,6 @@
 
 .jugadu-row--warn td {
   background: #fef2f2 !important;
-}
-
-.jugadu-grand-row td {
-  background: var(--jf-accent-soft) !important;
-  font-weight: 600;
 }
 
 /* Toolbars & Feedback Bar */

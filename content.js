@@ -68,49 +68,17 @@ function sortBestOffItems(items, bestOff) {
     .slice(0, Math.max(0, bestOff));
 }
 
-/** Aggregate section totals and weighted class stats while guarding total === 0. */
+/** Add up the section cards' total rows. */
 function computeMarksTotals(sectionsData) {
-  let globalWeightage = 0;
-  let globalObtained = 0;
-  let globalGradedWeightage = 0;
-  let globalAverage = 0;
-  let globalMinimum = 0;
-  let globalMaximum = 0;
-  let partial = false;
-
-  for (const sec of sectionsData) {
-    globalWeightage += sec.localWeightage;
-    globalObtained += sec.localObtained;
-
-    let marked = 0;
-    for (const row of sec.bestOffRows) {
-      if (row.isGraded) {
-        globalGradedWeightage += row.weightage;
-        marked++;
-      }
-    }
-
-    const classRows = sec.classRows ?? [];
-    if (classRows.length < marked) partial = true;
-    for (const row of classRows) {
-      if (row.total > 0) {
-        if (row.minimum === null || row.maximum === null) partial = true;
-        const ratio = row.weightage / row.total;
-        globalAverage += row.average * ratio;
-        globalMinimum += row.minimum * ratio;
-        globalMaximum += row.maximum * ratio;
-      }
-    }
-  }
-
+  const sum = (pick) => sectionsData.reduce((acc, sec) => acc + pick(sec), 0);
   return {
-    globalWeightage,
-    globalObtained,
-    globalGradedWeightage,
-    globalAverage,
-    globalMinimum,
-    globalMaximum,
-    partial
+    globalWeightage: sum((sec) => sec.localWeightage),
+    globalObtained: sum((sec) => sec.localObtained),
+    globalGradedWeightage: sum((sec) => sec.stats.gradedWeight),
+    globalAverage: sum((sec) => sec.stats.average),
+    globalMinimum: sum((sec) => sec.stats.minimum),
+    globalMaximum: sum((sec) => sec.stats.maximum),
+    partial: sectionsData.some((sec) => sec.stats.partial)
   };
 }
 
@@ -193,26 +161,48 @@ function computeGpa(semestersData) {
   };
 }
 
-/**
- * The items behind the class figures: the top `count` by class average. Never depends on the
- * student's own marks, so every account in a section gets the same numbers.
- */
-function pickClassRows(rows, count) {
-  return rows
-    .filter((r) => r.total > 0 && r.average !== null)
-    .sort((a, b) => b.average / b.total - a.average / a.total)
-    .slice(0, count);
+// Only these section cards can have a best-of.
+var BEST_OF_SECTION = /quiz|assignment|participation|lab[ _]?work/i;
+
+/** The rows that fill `totalWeight`, taken from `ranked` (best first). */
+function pickBest(ranked, totalWeight) {
+  if (!(totalWeight > 0) || ranked.length === 0) return ranked;
+  const weight = ranked[0].weightage;
+  // Equal weights: total / one weight = how many count. Rounded because Flex rounds what it shows.
+  if (weight > 0 && ranked.every((r) => r.weightage === weight)) {
+    return ranked.slice(0, Math.round(totalWeight / weight));
+  }
+  let used = 0;
+  return ranked.filter((r) => {
+    if (used + r.weightage > totalWeight + 0.01) return false;
+    used += r.weightage;
+    return true;
+  });
 }
 
-function getCountBestOff(rows, localWeightage) {
-  let sum = 0;
-  let count = 0;
-  for (const row of rows) {
-    sum += row.weightage;
-    if (localWeightage + 1e-6 < sum) return count;
-    count++;
-  }
-  return count;
+/**
+ * One section card's total row. Class figures use the best rows by class average, never the
+ * student's own marks, so every account in a section gets the same numbers.
+ */
+function computeSectionStats(rows, totalWeight, hasBestOf) {
+  const limit = hasBestOf ? totalWeight : 0;
+  const count = pickBest(rows, limit).length;
+  const own = pickBest(sortBestOffItems(rows.filter((r) => r.isGraded), rows.length), limit);
+  const picked = pickBest(
+    rows.filter((r) => r.total > 0 && r.average !== null).sort((a, b) => b.average / b.total - a.average / a.total),
+    limit
+  );
+  const add = (key) => Math.round(picked.reduce((acc, r) => acc + (r[key] * r.weightage) / r.total, 0) * 100) / 100;
+  const ownWeight = own.reduce((acc, r) => acc + r.weightage, 0);
+  return {
+    bestOf: count < rows.length ? count : null,
+    hasFigures: picked.length > 0,
+    gradedWeight: limit > 0 ? Math.min(ownWeight, limit) : ownWeight,
+    average: add("average"),
+    minimum: add("minimum"),
+    maximum: add("maximum"),
+    partial: picked.length < own.length || picked.some((r) => r.minimum === null || r.maximum === null)
+  };
 }
 
 var REDUCED_MOTION = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -353,13 +343,21 @@ function runMarks() {
         };
       });
 
-      // Fallback to every row when Flex hasn't populated localWeightage yet
-      const count = localWeightage > 0 ? getCountBestOff(rawRows, localWeightage) : rawRows.length;
-      const bestOffRows = localWeightage > 0
-        ? sortBestOffItems(rawRows, count)
-        : rawRows.filter((r) => r.isGraded);
+      const stats = computeSectionStats(rawRows, localWeightage, BEST_OF_SECTION.test(section.id));
+      sectionsData.push({ localWeightage, localObtained, stats });
 
-      sectionsData.push({ localWeightage, localObtained, bestOffRows, classRows: pickClassRows(rawRows, count) });
+      // Fill the empty cells of the card's own total row, and name the best-of in its title.
+      for (const [cls, value] of [
+        ["totalColAverageMarks", stats.average],
+        ["totalColMinMarks", stats.minimum],
+        ["totalColMaxMarks", stats.maximum]
+      ]) {
+        const cell = totalRow.querySelector(`.${cls}`);
+        if (cell) cell.textContent = stats.hasFigures ? `${value.toFixed(2)}${stats.partial ? "*" : ""}` : "";
+      }
+      const title = totalRow.closest(".card")?.querySelector(".card-header button, .card-header a");
+      title?.querySelector(".jugadu-bestof")?.remove();
+      if (stats.bestOf !== null) title?.append(el("span", "jugadu-bestof", ` (Best ${stats.bestOf} of ${rawRows.length})`));
     }
 
     const totals = computeMarksTotals(sectionsData);
@@ -408,7 +406,10 @@ function runMarks() {
         "Overview",
         ["Course", "Obtained", "Class Avg", "Max", "Min", "Graded Wt."],
         summaryRows,
-        { hint: "Class figures are estimates. * = Flex has not published all of them yet." }
+        {
+          hint: "Class figures are estimates. * = Flex has not published all of them yet.",
+          tableCls: "m-table m-table--head-bg-info table-striped"
+        }
       );
     }
   }

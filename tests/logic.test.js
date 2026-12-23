@@ -75,22 +75,36 @@ test("sortBestOffItems sorts by percentage rather than raw obtained marks", () =
   assert.equal(top1[0].name, "Q1");
 });
 
-// Fake Marks page: one course, one section (best 3 of 4 quizzes, 5% each, out of 10).
-function fakeMarksPage(marks, averages) {
+// Fake Marks page: one course, one section card (by default 4 quizzes of 5%, out of 10, total 15%).
+function fakeMarksPage(marks, averages, { weight = 5, totalWeight = 15, section = "CS1-Quiz" } = {}) {
   const txt = (v) => (v === undefined ? null : { textContent: String(v) });
   const cells = (m) => ({ querySelector: (s) => txt(m[s]), closest: () => null });
   const rows = marks.map((m, i) =>
-    cells({ ".weightage": 5, ".ObtMarks": m, ".GrandTotal": 10, ".AverageMarks": averages[i], ".MinMarks": 0, ".MaxMarks": 10 })
+    cells({ ".weightage": weight, ".ObtMarks": m, ".GrandTotal": 10, ".AverageMarks": averages[i], ".MinMarks": 0, ".MaxMarks": 10 })
   );
-  const total = cells({ ".totalColweightage": 15, ".totalColObtMarks": 7 });
-  total.closest = (s) => (s === "div[id]" ? { querySelectorAll: () => rows } : null);
+  const totalCells = {};
+  for (const c of ["totalColweightage", "totalColObtMarks", "totalColAverageMarks", "totalColMinMarks", "totalColMaxMarks"]) {
+    totalCells["." + c] = { textContent: "" };
+  }
+  totalCells[".totalColweightage"].textContent = String(totalWeight);
+  totalCells[".totalColObtMarks"].textContent = "7";
+  const header = {
+    spans: [],
+    querySelector: () => (header.spans.length ? { remove: () => header.spans.pop() } : null),
+    append: (n) => header.spans.push(n)
+  };
+  const total = {
+    querySelector: (s) => totalCells[s] || null,
+    closest: (s) =>
+      s === "div[id]" ? { id: section, querySelectorAll: () => rows } : s === ".card" ? { querySelector: () => header } : null
+  };
   const node = () => ({ kids: [], className: "", appendChild(k) { this.kids.push(k); }, append() {}, prepend() {}, setAttribute() {} });
-  const page = { grand: null };
+  const page = { grand: null, header, cell: (name) => totalCells[".totalCol" + name].textContent };
   const box = { querySelector: () => ({ replaceChildren: (tr) => (page.grand = tr) }), classList: { add() {} } };
   // Like the real DOM, the injected grand row also matches .totalColumn_1 on the next run.
   const injected = () => ({
     querySelector: (s) => page.grand.kids.find((k) => k.className.split(" ").includes(s.slice(1))) || null,
-    closest: (s) => (s === "div[id]" ? { querySelectorAll: () => [] } : box)
+    closest: (s) => (s === "div[id]" ? { id: "g", querySelectorAll: () => [] } : box)
   });
   const course = {
     id: "c1",
@@ -133,20 +147,38 @@ test("a blank class average does not take a best-of slot, and a shortfall is fla
   assert.equal(fakeMarksPage([9, 9, 9, "-"], ["", "-", 5, 3]).run().average, "4.00*");
 });
 
-test("computeMarksTotals guards total === 0 against NaN and tracks graded weightage", () => {
+test("each card's total row gets the best-of average, min and max, and its title says so", () => {
+  const page = fakeMarksPage([9, 9, 9, 1], [8, 7, 5, 3]);
+  page.run();
+  page.run();
+  assert.deepEqual(["AverageMarks", "MinMarks", "MaxMarks"].map(page.cell), ["10.00", "0.00", "15.00"]);
+  assert.deepEqual(page.header.spans.map((n) => n.textContent), [" (Best 3 of 4)"]);
+});
+
+test("lab work has best-of; sessionals add up every row", () => {
+  const lab = fakeMarksPage([9, 9, 9, 9], [8, 7, 5, 3], { section: "CL1-Lab_Work" });
+  assert.equal(lab.run().average, "10.00");
+  const sessional = fakeMarksPage([9, 9, 9, 9], [8, 7, 5, 3], { section: "CS1-Sessional-I" });
+  assert.equal(sessional.run().average, "11.50");
+  assert.equal(sessional.header.spans.length, 0);
+});
+
+test("best-of count is rounded when Flex rounds the weights it shows", () => {
+  const page = fakeMarksPage(Array(8).fill(9), Array(8).fill(10), { weight: 1.87, totalWeight: 9 });
+  page.run();
+  assert.equal(page.header.spans[0].textContent, " (Best 5 of 8)");
+});
+
+test("computeMarksTotals sums the section totals", () => {
+  const stats = { average: 3, minimum: 1, maximum: 5, gradedWeight: 4, partial: false };
   const res = computeMarksTotals([
-    {
-      localWeightage: 10,
-      localObtained: 8,
-      bestOffRows: [
-        { weightage: 5, obtained: 4, total: 0, average: 3, minimum: 1, maximum: 5, isGraded: true },
-        { weightage: 5, obtained: 0, total: 10, average: 6, minimum: 2, maximum: 9, isGraded: false }
-      ]
-    }
+    { localWeightage: 10, localObtained: 8, stats },
+    { localWeightage: 5, localObtained: 2, stats }
   ]);
-  assert.equal(Number.isNaN(res.globalAverage), false);
-  assert.equal(res.globalGradedWeightage, 5);
-  assert.equal(res.globalWeightage, 10);
+  assert.deepEqual(
+    [res.globalWeightage, res.globalObtained, res.globalAverage, res.globalMinimum, res.globalMaximum, res.globalGradedWeightage],
+    [15, 10, 6, 2, 10, 8]
+  );
 });
 
 test("computeAttendanceStats converts 2 Late (L) = 1 Absent, skips Holidays, and tracks hours", () => {
