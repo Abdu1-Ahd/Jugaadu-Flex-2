@@ -1,16 +1,16 @@
 {
   "schema": 1,
-  "build": 5,
-  "ref": "136debd18f4e9ba094bc44f6a5bdcd7c31b4c93d",
-  "shellVersion": "3.2.0",
+  "build": 6,
+  "ref": "c6a40bbec435b6b55abee78e69c0aae86b193907",
+  "shellVersion": "3.3.0",
   "minShellVersion": "3.2.0",
   "disabled": false,
   "notes": "",
   "files": {
-    "content.js": "85215c828aced40483dba84176df2bf48dd7b0e980af44292de6c2ab0fa1fe06",
-    "shared.css": "3f3e46303a932fa30b7c79cc3abea24e294b5bd5a6136b799709da3786d5a837",
-    "styles.css": "d2a0d7c20729f1ab2cffaa59a35ac989df6100498776c598724eeaf48bcf93ca",
-    "popup-ui.html": "a293557859da021bd0378a86857480d800fa112e43636ca23e49e876298edee2",
-    "popup.js": "ce997577c0030e6f6d8d41da8bb3132dc60d11224efdf595d683717c9aefde99"
+    "content.js": "c811ae6870cc503708b8d9731fb6889c0c38188bbbddc03ae3e1f44fc95d90b1",
+    "shared.css": "a8e6264397948bbea344d869276793ed78eb3a9dcc08eff82c867ab35f54b5ba",
+    "styles.css": "0cbab7c60a9d5d881c61e5582202be82dc30dd787a3302701f152f4abaea4122",
+    "popup-ui.html": "3786469174609c8302482fe5d25de9b94bda46f2aabc0348a963719b93280ec2",
+    "popup.js": "8ecf680d5d304b1482bf260e2fd8580507f2c3b05d868a52f6df7d9f8a83f86a"
   }
 }
