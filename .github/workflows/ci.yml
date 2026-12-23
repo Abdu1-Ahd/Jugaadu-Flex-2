@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [v3.0]
+  pull_request:
+    branches: [v3.0]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Generated file, version and syntax checks
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+      - name: Shell files need a version bump
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-shell-bump.js "origin/${{ github.base_ref }}"
+      - name: Is update.json behind the code? (information only)
+        if: github.event_name == 'push'
+        continue-on-error: true
+        run: node scripts/release.js --check
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Page enhancers on synthetic pages
+        run: npm run test:dom
+      - name: Silent updater in a real Chrome
+        run: npm run test:e2e

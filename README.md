@@ -2,12 +2,12 @@
 
 <img src="favicon.png" width="96" alt="Jugaadu Flex logo">
 
-# Jugaadu Flex 3.0
+# Jugaadu Flex
 
 **FlexStudent, but with the missing parts filled in.**
 
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-4285F4?logo=googlechrome&logoColor=white)
-![Version](https://img.shields.io/badge/version-3.0.0-00adef)
+![Version](https://img.shields.io/badge/version-3.2.0-00adef)
 ![Vanilla JS](https://img.shields.io/badge/vanilla-JS-F7DF1E?logo=javascript&logoColor=black)
 ![Dependencies](https://img.shields.io/badge/dependencies-0-A1C83C)
 
@@ -152,34 +152,41 @@ popup.html            Popup shell: banner + sandboxed frame
 popup-shell.js        Shell that serves chrome.* to the sandboxed UI
 sandbox.html, sandbox-boot.js, sandbox-bridge.js   Sandboxed popup host
 --- silently updated files (listed in update.json) ---
-content.js            Page enhancements and calculations
+content.js            Page enhancements and calculations (generated from src/content/)
 popup-ui.html         Popup UI
 popup.js              Popup logic and fee fetcher
 shared.css, styles.css  Design tokens and page styles
 --- ---
+src/content/          Sources of content.js, one module per page tool
 update.json           Current release (commit + file hashes)
-scripts/release.js    Writes update.json
-tests/                Unit tests and an end-to-end updater test
+scripts/              build.js (content.js), release.js (update.json), CI checks
+tests/                Unit tests, page tests on synthetic fixtures, updater end-to-end test
 docs/                 README screenshots
+.github/              CI, code owners, issue and PR templates
 ```
 
-Run the tests (Node.js, nothing to install):
+`content.js` is built from `src/content/`. Edit the sources, then run `npm run build` and commit both. Users never need a build step.
 
 ```bash
-node --test tests/logic.test.js tests/updater.test.js
+npm run build       # src/content/*.js -> content.js
+npm test            # unit tests (Node.js only, nothing to install)
+npm run check       # content.js is current, README version matches manifest.json, files parse
 ```
 
-An end-to-end test of the updater in a real Chrome (needs Playwright):
+Browser tests need Playwright (`npm install`):
 
 ```bash
-NODE_PATH=$(npm root -g) node tests/e2e/update.e2e.js
+npm run test:dom    # page enhancers on synthetic pages (tests/fixtures)
+npm run test:e2e    # the silent updater in a real Chrome
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for details. CI runs all of this on every pull request.
 
 After editing the shell files, click reload on the extension in `chrome://extensions/`. Edits to the silently updated files only show up locally after a reload too, unless you publish them as below.
 
 ### Publishing a silent update
 
-1. Commit your changes to `content.js`, `popup.js`, `popup-ui.html`, `shared.css` or `styles.css`, and push.
+1. Commit your changes to `src/content/` and the rebuilt `content.js` (`npm run build`), `popup.js`, `popup-ui.html`, `shared.css` or `styles.css`, and push.
 2. Run `node scripts/release.js`. It pins the current commit and the file hashes in `update.json`. It refuses to run if that commit isn't on GitHub yet.
 3. Commit `update.json` and push to `v3.0`. Installed extensions pick it up within a few hours.
 
@@ -191,11 +198,11 @@ Rules of thumb:
 - **Moving the branch:** set `"movedTo": "<new-branch>"` in `update.json` before retiring the old branch, so installed copies follow.
 - **Developing locally:** set `jfSource` to `{ "paused": true }` in the extension's storage (service worker console: `chrome.storage.local.set({ jfSource: { paused: true } })`). The extension then keeps the bundled files and your edits show after a reload.
 
-Anyone who can push to `v3.0` can change the code that runs for every user, so keep two-factor authentication on and consider branch protection.
+Anyone who can push to `v3.0` can change the code that runs for every user, so keep two-factor authentication on and protect the branch. See [SECURITY.md](SECURITY.md).
 
 ## 🤝 Contributing
 
-Contributions and recommendations are welcome. Please keep it dependency-free and make sure the tests pass.
+Contributions and recommendations are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md), keep the extension dependency-free and make sure the tests pass.
 
 ## ⚠️ Disclaimer
 

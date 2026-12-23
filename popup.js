@@ -1,4 +1,4 @@
-/* Jugaadu Flex 3.0 — Popup Controller & Live Fee Fetcher */
+/* Jugaadu Flex — Popup Controller & Live Fee Fetcher */
 
 const FEE_URL = "https://www.nu.edu.pk/Admissions/FeeStructure";
 const FEE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -81,7 +81,7 @@ function flexUrl(tab) {
     const url = new URL(tab.url);
     return url.hostname === FLEX_HOST ? url : null;
   } catch {
-    return null;
+    return null; // tabs such as chrome:// pages have no parseable URL
   }
 }
 
@@ -130,7 +130,8 @@ async function fetchFeePerCredit(forceRefresh = false, prefetched = null) {
     const nextCache = { feePerCredit: parsed, degreeHint: hint, updatedAt: Date.now(), source: "nu.edu.pk" };
     await chrome.storage.local.set({ feeCache: nextCache });
     return nextCache;
-  } catch {
+  } catch (err) {
+    console.debug("[Jugaadu Flex] fee fetch failed, using the cached or default rate", err);
     if (feeCache?.feePerCredit) {
       return { ...feeCache, stale: true };
     }
