@@ -14,6 +14,7 @@ if (typeof module !== "undefined") {
     logError,
     matchRoute,
     runMarks,
-    pickBest
+    pickBest,
+    computeSectionStats
   };
 }

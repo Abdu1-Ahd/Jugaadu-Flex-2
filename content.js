@@ -204,7 +204,7 @@ function computeSectionStats(rows, totalWeight, hasBestOf) {
     rows.filter((r) => r.total > 0 && r.average !== null).sort((a, b) => b.average / b.total - a.average / a.total),
     limit
   );
-  const add = (key) => Math.round(picked.reduce((acc, r) => acc + (r[key] * r.weightage) / r.total, 0) * 100) / 100;
+  const add = (key) => picked.reduce((acc, r) => acc + (r[key] * r.weightage) / r.total, 0);
   const ownWeight = own.reduce((acc, r) => acc + r.weightage, 0);
   return {
     bestOf: count < rows.length ? count : null,
@@ -216,7 +216,6 @@ function computeSectionStats(rows, totalWeight, hasBestOf) {
     partial: picked.length < own.length || picked.some((r) => r.minimum === null || r.maximum === null)
   };
 }
-
 
 // ---- src/content/20-dom.js ----
 var REDUCED_MOTION = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -1359,6 +1358,7 @@ if (typeof module !== "undefined") {
     logError,
     matchRoute,
     runMarks,
-    pickBest
+    pickBest,
+    computeSectionStats
   };
 }

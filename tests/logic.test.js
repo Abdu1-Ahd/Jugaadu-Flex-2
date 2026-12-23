@@ -11,7 +11,8 @@ const {
   computeAttendanceStats,
   computeGpa,
   matchRoute,
-  runMarks
+  runMarks,
+  computeSectionStats
 } = require("../content.js");
 
 const { parseFeeFromHtml } = require("../popup.js");
@@ -167,6 +168,14 @@ test("best-of count is rounded when Flex rounds the weights it shows", () => {
   const page = fakeMarksPage(Array(8).fill(9), Array(8).fill(10), { weight: 1.87, totalWeight: 9 });
   page.run();
   assert.equal(page.header.spans[0].textContent, " (Best 5 of 8)");
+});
+
+test("card totals keep every decimal; rounding happens only on display", () => {
+  const row = { weightage: 1, total: 3, obtained: 1, average: 1, minimum: 1, maximum: 1, isGraded: true };
+  const stats = computeSectionStats([row], 1, false);
+  assert.equal(stats.average, 1 / 3);
+  const card = { localWeightage: 1, localObtained: 0, stats };
+  assert.equal(computeMarksTotals([card, card, card]).globalAverage, 1); // 0.99 if each card were rounded first
 });
 
 test("computeMarksTotals sums the section totals", () => {
