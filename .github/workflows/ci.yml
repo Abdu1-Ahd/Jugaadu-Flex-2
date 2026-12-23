@@ -24,9 +24,22 @@ jobs:
         run: npm run check
       - name: Unit tests
         run: npm test
-      - name: Shell files need a version bump
+      - name: The published release can be applied
+        run: node scripts/verify-release.js
+      - name: Shell files need a version bump (pull request)
         if: github.event_name == 'pull_request'
         run: node scripts/check-shell-bump.js "origin/${{ github.base_ref }}"
+      - name: Shell files need a version bump (direct push)
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # After a force push or for a new branch there is no previous commit to compare with.
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            node scripts/check-shell-bump.js "$BEFORE"
+          else
+            echo "No previous commit to compare with."
+          fi
       - name: Is update.json behind the code? (information only)
         if: github.event_name == 'push'
         continue-on-error: true
@@ -40,7 +53,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
       - name: Page enhancers on synthetic pages
         run: npm run test:dom

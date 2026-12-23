@@ -13,7 +13,7 @@ function parseFeeFromHtml(htmlText, degreeHint = "BS") {
   const doc = new DOMParser().parseFromString(htmlText, "text/html");
   const hint = String(degreeHint).toUpperCase();
 
-  const isMs = hint.includes("MS") || hint.includes("PHD");
+  const isMs = /MS|PHD|MBA/.test(hint); // graduate programmes
   let fallbackVal = null;
   for (const row of doc.querySelectorAll("tr")) {
     if (!/\d/.test(row.textContent)) continue;

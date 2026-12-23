@@ -2,8 +2,9 @@
 
 ## Reporting a problem
 
-Please do not open a public issue for a security problem. Use GitHub's
-[private vulnerability reporting](../../security/advisories/new) on this repository, or contact the maintainers directly.
+Please keep the details private. Use GitHub's [private vulnerability reporting](../../security/advisories/new) if the
+repository offers it. If it does not, contact the maintainer through their [GitHub profile](https://github.com/Abdu1-Ahd)
+and ask for a private way to send the report.
 
 ## How updates are trusted
 

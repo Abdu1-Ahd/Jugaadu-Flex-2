@@ -173,7 +173,7 @@ function enhanceFeedbackBar() {
 
   bar.addEventListener("click", (e) => {
     if (e.target.closest("button[data-stop]")) {
-      chrome.storage.local.remove("feedbackOption");
+      Promise.resolve(chrome.storage.local.remove("feedbackOption")).catch((err) => logError("stop pre-fill", err));
       markPressed(null);
       statusSpan.textContent = "Pre-fill off. This form keeps its selections.";
       return;
@@ -203,5 +203,5 @@ function enhanceFeedbackBar() {
     if (!feedbackOption || !runFeedbackSingle(feedbackOption, false).ok) return;
     markPressed(feedbackOption);
     statusSpan.textContent = `Pre-filled: ${feedbackOption}`;
-  });
+  }).catch((err) => logError("reading the saved feedback choice", err));
 }

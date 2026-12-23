@@ -10,6 +10,7 @@ const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
 const { buildContent } = require("../scripts/build.js");
 const { versionProblems } = require("../scripts/check-version.js");
 const { shellBumpProblem } = require("../scripts/check-shell-bump.js");
+const { releaseProblems } = require("../scripts/verify-release.js");
 const { pickBest,extractRollNo, logError } = require("../content.js");
 
 /* ---- build ---- */
@@ -86,4 +87,21 @@ test("logError never throws, even when the console is unusable", (t) => {
   assert.match(calls[0][0], /^\[Jugaadu Flex\] unit test/);
   t.mock.method(console, "debug", () => { throw new Error("console broke"); });
   assert.doesNotThrow(() => logError("unit test", new Error("boom")));
+});
+
+/* ---- release verification ---- */
+
+test("releaseProblems accepts a matching release and rejects a wrong hash, ref or missing file", () => {
+  const sha = (t) => require("node:crypto").createHash("sha256").update(t, "utf8").digest("hex");
+  const { PAYLOAD_FILES } = require("../updater-core.js");
+  const readAtRef = (ref, name) => `contents of ${name}`;
+  const release = {
+    schema: 1, build: 1, ref: "abcdef1",
+    files: Object.fromEntries(PAYLOAD_FILES.map((n) => [n, sha(readAtRef("abcdef1", n))]))
+  };
+  assert.deepEqual(releaseProblems(release, readAtRef, () => true), []);
+  assert.match(releaseProblems(release, () => "edited", () => true)[0], /does not match its hash/);
+  assert.match(releaseProblems(release, readAtRef, () => false)[0], /not in this branch/);
+  assert.match(releaseProblems(release, () => { throw new Error("gone"); }, () => true)[0], /does not exist/);
+  assert.match(releaseProblems({ schema: 2 }, readAtRef, () => true)[0], /not a valid release/);
 });
