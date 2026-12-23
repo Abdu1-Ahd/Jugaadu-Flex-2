@@ -1,0 +1,2 @@
+# Keep LF line endings on every system: the release pins exact file hashes, and content.js is generated.
+* text=auto eol=lf

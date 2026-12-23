@@ -23,18 +23,23 @@ const BANNER = [
   ""
 ].join("\n");
 
+/** Git on Windows may check files out with CRLF line endings; compare and build with LF only. */
+const readLf = (file) => fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+
+/** True when content.js on disk is what the sources build. */
+const isBuildCurrent = () => fs.existsSync(outFile) && readLf(outFile) === buildContent();
+
 function buildContent() {
   const names = fs.readdirSync(srcDir).filter((n) => n.endsWith(".js")).sort();
   if (!names.length) throw new Error(`No sources found in ${srcDir}`);
-  const parts = names.map((name) => `// ---- src/content/${name} ----\n${fs.readFileSync(path.join(srcDir, name), "utf8").replace(/\n+$/, "")}\n`);
+  const parts = names.map((name) => `// ---- src/content/${name} ----\n${readLf(path.join(srcDir, name)).replace(/\n+$/, "")}\n`);
   return `${BANNER}\n${parts.join("\n")}`;
 }
 
 if (require.main === module) {
   const built = buildContent();
   if (process.argv.includes("--check")) {
-    const current = fs.existsSync(outFile) ? fs.readFileSync(outFile, "utf8") : "";
-    if (current === built) {
+    if (isBuildCurrent()) {
       console.log("content.js is up to date with src/content/.");
       process.exit(0);
     }
@@ -45,4 +50,4 @@ if (require.main === module) {
   console.log(`content.js built from src/content/ (${built.split("\n").length} lines).`);
 }
 
-module.exports = { buildContent, BANNER };
+module.exports = { buildContent, isBuildCurrent, readLf, BANNER };
