@@ -790,7 +790,7 @@ function runGpa() {
           else if (c.gradeValue > 0 || c.gradeValue === GRADE_S) completedCodes.push(c.code);
         }
       }
-      chrome.storage.local.set({ transcriptCache: { completedCodes, inProgressCodes } });
+      saveLocal({ transcriptCache: { completedCodes, inProgressCodes } });
     }
 
     const res = computeGpa(latestSemestersData);
@@ -1089,7 +1089,7 @@ function enhanceFeedbackBar() {
 
   bar.addEventListener("click", (e) => {
     if (e.target.closest("button[data-stop]")) {
-      chrome.storage.local.remove("feedbackOption");
+      Promise.resolve(chrome.storage.local.remove("feedbackOption")).catch((err) => logError("stop pre-fill", err));
       markPressed(null);
       statusSpan.textContent = "Pre-fill off. This form keeps its selections.";
       return;
@@ -1119,7 +1119,7 @@ function enhanceFeedbackBar() {
     if (!feedbackOption || !runFeedbackSingle(feedbackOption, false).ok) return;
     markPressed(feedbackOption);
     statusSpan.textContent = `Pre-filled: ${feedbackOption}`;
-  });
+  }).catch((err) => logError("reading the saved feedback choice", err));
 }
 
 // ---- src/content/40-page-fixes.js ----

@@ -182,7 +182,7 @@ function runGpa() {
           else if (c.gradeValue > 0 || c.gradeValue === GRADE_S) completedCodes.push(c.code);
         }
       }
-      chrome.storage.local.set({ transcriptCache: { completedCodes, inProgressCodes } });
+      saveLocal({ transcriptCache: { completedCodes, inProgressCodes } });
     }
 
     const res = computeGpa(latestSemestersData);

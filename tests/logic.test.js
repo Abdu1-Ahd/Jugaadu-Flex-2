@@ -388,3 +388,12 @@ test("extractRollNo reads the Home page roll number", () => {
   assert.equal(extractRollNo("Roll No:\n  24F-0727"), "24F-0727");
   assert.equal(extractRollNo("no roll here"), null);
 });
+
+test("parseFeeFromHtml gives graduate programmes, including MBA, the graduate rate", () => {
+  const html = "<table><tr><td>BS programs</td><td>11,000</td></tr><tr><td>MBA / MS / PhD</td><td>14,000</td></tr></table>";
+  assert.equal(parseFeeFromHtml(html, "BS"), 11000);
+  assert.equal(parseFeeFromHtml(html, "BBA"), 11000);
+  for (const degree of ["MS", "PHD", "MBA"]) {
+    assert.equal(parseFeeFromHtml(html, degree), 14000, degree);
+  }
+});
