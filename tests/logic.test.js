@@ -10,7 +10,8 @@ const {
   computeMarksTotals,
   computeAttendanceStats,
   computeGpa,
-  matchRoute
+  matchRoute,
+  runMarks
 } = require("../content.js");
 
 const { parseFeeFromHtml } = require("../popup.js");
@@ -72,6 +73,64 @@ test("sortBestOffItems sorts by percentage rather than raw obtained marks", () =
   const top1 = sortBestOffItems(items, 1);
   assert.equal(top1.length, 1);
   assert.equal(top1[0].name, "Q1");
+});
+
+// Fake Marks page: one course, one section (best 3 of 4 quizzes, 5% each, out of 10).
+function fakeMarksPage(marks, averages) {
+  const txt = (v) => (v === undefined ? null : { textContent: String(v) });
+  const cells = (m) => ({ querySelector: (s) => txt(m[s]), closest: () => null });
+  const rows = marks.map((m, i) =>
+    cells({ ".weightage": 5, ".ObtMarks": m, ".GrandTotal": 10, ".AverageMarks": averages[i], ".MinMarks": 0, ".MaxMarks": 10 })
+  );
+  const total = cells({ ".totalColweightage": 15, ".totalColObtMarks": 7 });
+  total.closest = (s) => (s === "div[id]" ? { querySelectorAll: () => rows } : null);
+  const node = () => ({ kids: [], className: "", appendChild(k) { this.kids.push(k); }, append() {}, prepend() {}, setAttribute() {} });
+  const page = { grand: null };
+  const box = { querySelector: () => ({ replaceChildren: (tr) => (page.grand = tr) }), classList: { add() {} } };
+  // Like the real DOM, the injected grand row also matches .totalColumn_1 on the next run.
+  const injected = () => ({
+    querySelector: (s) => page.grand.kids.find((k) => k.className.split(" ").includes(s.slice(1))) || null,
+    closest: (s) => (s === "div[id]" ? { querySelectorAll: () => [] } : box)
+  });
+  const course = {
+    id: "c1",
+    closest: () => null,
+    querySelector: (s) => (s.startsWith("button") ? { getAttribute: () => "ftn_calculateMarks(1)" } : s.includes("Grand_Total") ? box : null),
+    querySelectorAll: () => (page.grand ? [total, injected()] : [total])
+  };
+  global.CSS = { escape: (s) => s };
+  global.window = { location: { pathname: "/Student/StudentMarks" } };
+  global.document = { createElement: node, querySelectorAll: () => [course], querySelector: () => null, getElementById: () => null };
+  page.run = () => {
+    runMarks();
+    const [, obtained, average] = page.grand.kids.map((k) => k.textContent);
+    return { obtained, average };
+  };
+  return page;
+}
+
+test.afterEach(() => {
+  delete global.window;
+  delete global.document;
+  delete global.CSS;
+});
+
+test("runMarks gives the same totals when run again", () => {
+  const page = fakeMarksPage([9, 9, 9, 1], [8, 7, 5, 3]);
+  const first = page.run();
+  assert.deepEqual(page.run(), first);
+  assert.equal(page.run().obtained, "7.00");
+});
+
+test("class average does not depend on the student's own marks", () => {
+  for (const marks of [[9, 9, 9, 1], [1, 9, 9, 9], [9, 9, "-", "-"]]) {
+    assert.equal(fakeMarksPage(marks, [8, 7, 5, 3]).run().average, "10.00");
+  }
+});
+
+test("a blank class average does not take a best-of slot, and a shortfall is flagged", () => {
+  assert.equal(fakeMarksPage([9, 9, 9, 9], ["", 7, 5, 3]).run().average, "7.50");
+  assert.equal(fakeMarksPage([9, 9, 9, "-"], ["", "-", 5, 3]).run().average, "4.00*");
 });
 
 test("computeMarksTotals guards total === 0 against NaN and tracks graded weightage", () => {

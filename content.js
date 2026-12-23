@@ -28,6 +28,12 @@ function parseFloatOrZero(value) {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+/** A published class statistic, or null when Flex left the cell blank. */
+function parseStat(value) {
+  const parsed = parseFloat(String(value ?? "").replace(/,/g, ""));
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
 function extractCourseId(onclickAttr) {
   const match = String(onclickAttr || "").match(/ftn_calculateMarks\(\s*['"]?(\d+)/);
   return match ? parseInt(match[1], 10) : null;
@@ -70,14 +76,25 @@ function computeMarksTotals(sectionsData) {
   let globalAverage = 0;
   let globalMinimum = 0;
   let globalMaximum = 0;
+  let partial = false;
 
   for (const sec of sectionsData) {
     globalWeightage += sec.localWeightage;
     globalObtained += sec.localObtained;
 
+    let marked = 0;
     for (const row of sec.bestOffRows) {
-      if (row.isGraded) globalGradedWeightage += row.weightage;
-      if (row.total > 0 && row.isGraded !== false) {
+      if (row.isGraded) {
+        globalGradedWeightage += row.weightage;
+        marked++;
+      }
+    }
+
+    const classRows = sec.classRows ?? [];
+    if (classRows.length < marked) partial = true;
+    for (const row of classRows) {
+      if (row.total > 0) {
+        if (row.minimum === null || row.maximum === null) partial = true;
         const ratio = row.weightage / row.total;
         globalAverage += row.average * ratio;
         globalMinimum += row.minimum * ratio;
@@ -92,7 +109,8 @@ function computeMarksTotals(sectionsData) {
     globalGradedWeightage,
     globalAverage,
     globalMinimum,
-    globalMaximum
+    globalMaximum,
+    partial
   };
 }
 
@@ -173,6 +191,17 @@ function computeGpa(semestersData) {
     crAtt,
     crErnd
   };
+}
+
+/**
+ * The items behind the class figures: the top `count` by class average. Never depends on the
+ * student's own marks, so every account in a section gets the same numbers.
+ */
+function pickClassRows(rows, count) {
+  return rows
+    .filter((r) => r.total > 0 && r.average !== null)
+    .sort((a, b) => b.average / b.total - a.average / a.total)
+    .slice(0, count);
 }
 
 function getCountBestOff(rows, localWeightage) {
@@ -303,6 +332,8 @@ function runMarks() {
     const sectionsData = [];
 
     for (const totalRow of totalRows) {
+      // The grand total row shares this class; reading it back would add the total to itself.
+      if (totalRow.closest('[id$="-Grand_Total_Marks"]')) continue;
       const section = totalRow.closest("div[id]");
       if (!section) continue;
 
@@ -315,22 +346,25 @@ function runMarks() {
           weightage: parseFloatOrZero(r.querySelector(".weightage")?.textContent),
           obtained: parseFloatOrZero(obtText),
           total: parseFloatOrZero(r.querySelector(".GrandTotal")?.textContent),
-          average: parseFloatOrZero(r.querySelector(".AverageMarks")?.textContent),
-          minimum: parseFloatOrZero(r.querySelector(".MinMarks")?.textContent),
-          maximum: parseFloatOrZero(r.querySelector(".MaxMarks")?.textContent),
+          average: parseStat(r.querySelector(".AverageMarks")?.textContent),
+          minimum: parseStat(r.querySelector(".MinMarks")?.textContent),
+          maximum: parseStat(r.querySelector(".MaxMarks")?.textContent),
           isGraded: obtText !== "" && obtText !== "-"
         };
       });
 
-      // Fallback to all graded rows when Flex hasn't populated localWeightage yet
+      // Fallback to every row when Flex hasn't populated localWeightage yet
+      const count = localWeightage > 0 ? getCountBestOff(rawRows, localWeightage) : rawRows.length;
       const bestOffRows = localWeightage > 0
-        ? sortBestOffItems(rawRows, getCountBestOff(rawRows, localWeightage))
+        ? sortBestOffItems(rawRows, count)
         : rawRows.filter((r) => r.isGraded);
 
-      sectionsData.push({ localWeightage, localObtained, bestOffRows });
+      sectionsData.push({ localWeightage, localObtained, bestOffRows, classRows: pickClassRows(rawRows, count) });
     }
 
     const totals = computeMarksTotals(sectionsData);
+    // "*" marks class figures that are missing something Flex hasn't published.
+    const classFigure = (value) => `${value.toFixed(2)}${totals.partial ? "*" : ""}`;
     const grandCollapse = courseEl.querySelector(`div[id="${escapedId}-Grand_Total_Marks"]`);
     const grandContainer = grandCollapse?.querySelector("tbody");
     if (grandContainer) {
@@ -339,9 +373,9 @@ function runMarks() {
       const cells = [
         ["totalColGrandTotal", `GrandtotalColMarks_${id}`, totals.globalWeightage.toFixed(2)],
         ["totalColObtMarks", `GrandtotalObtMarks_${id}`, totals.globalObtained.toFixed(2)],
-        ["totalColAverageMark", `GrandtotalClassAvg_${id}`, totals.globalAverage.toFixed(2)],
-        ["totalColMinMarks", `GrandtotalClassMin_${id}`, totals.globalMinimum.toFixed(2)],
-        ["totalColMaxMarks", `GrandtotalClassMax_${id}`, totals.globalMaximum.toFixed(2)],
+        ["totalColAverageMark", `GrandtotalClassAvg_${id}`, classFigure(totals.globalAverage)],
+        ["totalColMinMarks", `GrandtotalClassMin_${id}`, classFigure(totals.globalMinimum)],
+        ["totalColMaxMarks", `GrandtotalClassMax_${id}`, classFigure(totals.globalMaximum)],
         ["totalColStdDev", `GrandtotalClassStdDev_${id}`, "-"]
       ];
       for (const [cls, cid, val] of cells) {
@@ -357,9 +391,9 @@ function runMarks() {
     summaryRows.push([
       courseLabel,
       totals.globalObtained.toFixed(2),
-      totals.globalAverage.toFixed(2),
-      totals.globalMaximum.toFixed(2),
-      totals.globalMinimum.toFixed(2),
+      classFigure(totals.globalAverage),
+      classFigure(totals.globalMaximum),
+      classFigure(totals.globalMinimum),
       totals.globalGradedWeightage.toFixed(2)
     ]);
   }
@@ -373,7 +407,8 @@ function runMarks() {
         "jugadu-marks-summary",
         "Overview",
         ["Course", "Obtained", "Class Avg", "Max", "Min", "Graded Wt."],
-        summaryRows
+        summaryRows,
+        { hint: "Class figures are estimates. * = Flex has not published all of them yet." }
       );
     }
   }
@@ -1282,6 +1317,7 @@ if (typeof module !== "undefined") {
     computeAttendanceStats,
     computeGpa,
     extractRollNo,
-    matchRoute
+    matchRoute,
+    runMarks
   };
 }
