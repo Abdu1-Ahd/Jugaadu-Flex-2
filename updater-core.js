@@ -5,7 +5,8 @@
   const BRANCH = "v3.0";
   const RAW_BASE = "https://raw.githubusercontent.com";
   const UPDATE_URL = `${RAW_BASE}/${REPO}/${BRANCH}/update.json`;
-  const RELEASES_URL = `https://github.com/${REPO}`;
+  // Links to the branch: the repository's default branch is an older version without the updater.
+  const RELEASES_URL = `https://github.com/${REPO}/tree/${BRANCH}`;
   const MIRROR_BASE = "https://cdn.jsdelivr.net/gh";
 
   /** Files that update silently. Anything not listed needs a manual reload. */
@@ -67,6 +68,12 @@
     };
   }
 
+  /**
+   * jsDelivr can serve an old copy of update.json. Never let it move an install back to an earlier build;
+   * deliberate rollbacks are published on GitHub itself, which is not restricted.
+   */
+  const isStaleMirror = (info, newestBuild, fromMirror) => fromMirror && info.build < newestBuild;
+
   /** True when the remote payload differs from what is cached. Reverting update.json therefore rolls back. */
   function needsPayloadUpdate(info, cached) {
     if (!info || info.disabled) return false;
@@ -112,7 +119,7 @@
   const api = {
     REPO, BRANCH, RAW_BASE, UPDATE_URL, RELEASES_URL, MIRROR_BASE, PAYLOAD_FILES, SHELL_FILES, INTERNAL_KEYS,
     isInternalKey, updateUrlFor, mirrorUrl, planShellVersion,
-    compareVersions, sha256Hex, parseUpdateInfo, needsPayloadUpdate, shellStatus, fileUrl, verifyFiles
+    compareVersions, sha256Hex, parseUpdateInfo, isStaleMirror, needsPayloadUpdate, shellStatus, fileUrl, verifyFiles
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;

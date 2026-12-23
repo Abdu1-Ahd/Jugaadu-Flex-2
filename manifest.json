@@ -2,7 +2,7 @@
   "name": "Jugaadu Flex",
   "description": "A Chrome Extension to make FlexStudent better",
   "manifest_version": 3,
-  "version": "3.2.0",
+  "version": "3.3.0",
   "minimum_chrome_version": "120",
   "permissions": ["scripting", "storage", "alarms", "userScripts"],
   "host_permissions": [
