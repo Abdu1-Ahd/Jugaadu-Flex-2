@@ -1,15 +1,15 @@
 {
   "schema": 1,
-  "build": 6,
-  "ref": "c6a40bbec435b6b55abee78e69c0aae86b193907",
+  "build": 7,
+  "ref": "60c0a80748aab18260238ee0f580b5b95e47e82b",
   "shellVersion": "3.3.0",
   "minShellVersion": "3.2.0",
   "disabled": false,
   "notes": "",
   "files": {
-    "content.js": "c811ae6870cc503708b8d9731fb6889c0c38188bbbddc03ae3e1f44fc95d90b1",
+    "content.js": "557e4b65760838e4896e2e0f6d5ee71c03d18a2ddfcf5189e6b4cc32a1fa2a30",
     "shared.css": "a8e6264397948bbea344d869276793ed78eb3a9dcc08eff82c867ab35f54b5ba",
-    "styles.css": "0cbab7c60a9d5d881c61e5582202be82dc30dd787a3302701f152f4abaea4122",
+    "styles.css": "5350da1937babb20665e3a4a57d1e76e7d8b3c50f2a1af5b36b2e658be64691b",
     "popup-ui.html": "3786469174609c8302482fe5d25de9b94bda46f2aabc0348a963719b93280ec2",
     "popup.js": "8ecf680d5d304b1482bf260e2fd8580507f2c3b05d868a52f6df7d9f8a83f86a"
   }
