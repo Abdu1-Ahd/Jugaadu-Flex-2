@@ -6,13 +6,13 @@ const {
   extractCourseId,
   extractCourseName,
   gradeTextToPoints,
-  sortBestOffItems,
   computeMarksTotals,
   computeAttendanceStats,
   computeGpa,
   matchRoute,
   runMarks,
-  computeSectionStats
+  computeSectionStats,
+  computeFinal
 } = require("../content.js");
 
 const { parseFeeFromHtml } = require("../popup.js");
@@ -64,16 +64,6 @@ test("extractCourseName extracts course name only, preserving internal hyphens a
   assert.equal(extractCourseName("88.00%"), "");
   assert.equal(extractCourseName(""), "");
   assert.equal(extractCourseName(null), "");
-});
-
-test("sortBestOffItems sorts by percentage rather than raw obtained marks", () => {
-  const items = [
-    { name: "Q1", obtained: 8, total: 10 },   // 80%
-    { name: "Q2", obtained: 10, total: 20 }   // 50%
-  ];
-  const top1 = sortBestOffItems(items, 1);
-  assert.equal(top1.length, 1);
-  assert.equal(top1[0].name, "Q1");
 });
 
 // Fake Marks page: one course, one section card (by default 4 quizzes of 5%, out of 10, total 15%).
@@ -174,7 +164,7 @@ test("card totals keep every decimal; rounding happens only on display", () => {
   const row = { weightage: 1, total: 3, obtained: 1, average: 1, minimum: 1, maximum: 1, isGraded: true };
   const stats = computeSectionStats([row], 1, false);
   assert.equal(stats.average, 1 / 3);
-  const card = { localWeightage: 1, localObtained: 0, stats };
+  const card = { localObtained: 0, stats };
   assert.equal(computeMarksTotals([card, card, card]).globalAverage, 1); // 0.99 if each card were rounded first
 });
 
@@ -196,15 +186,49 @@ test("class figures are identical whatever the student's own marks are", () => {
 });
 
 test("computeMarksTotals sums the section totals", () => {
-  const stats = { average: 3, minimum: 1, maximum: 5, gradedWeight: 4, partial: false };
+  const stats = { average: 3, minimum: 1, maximum: 5, partial: false };
   const res = computeMarksTotals([
-    { localWeightage: 10, localObtained: 8, stats },
-    { localWeightage: 5, localObtained: 2, stats }
+    { localObtained: 8, stats: { ...stats, total: 10 } },
+    { localObtained: 2, stats: { ...stats, total: 5 } }
   ]);
   assert.deepEqual(
-    [res.globalWeightage, res.globalObtained, res.globalAverage, res.globalMinimum, res.globalMaximum, res.globalGradedWeightage],
-    [15, 10, 6, 2, 10, 8]
+    [res.globalWeightage, res.globalObtained, res.globalAverage, res.globalMinimum, res.globalMaximum],
+    [15, 10, 6, 2, 10]
   );
+});
+
+const markRow = (weightage) => ({ weightage, total: 10, obtained: 5, average: 10, minimum: 10, maximum: 10, isGraded: true });
+
+test("card total: Flex's cut-down number is replaced by what the rows add up to", () => {
+  const rows = [4.31, 2.17, 4.55, 3.96].map(markRow);
+  for (const hasBestOf of [false, true]) {
+    const stats = computeSectionStats(rows, 14, hasBestOf);
+    assert.equal(stats.total, 15);
+    assert.equal(stats.bestOf, null, "no row is dropped");
+    assert.equal(stats.average.toFixed(2), "14.99");
+    assert.equal(computeSectionStats(rows, stats.total, hasBestOf).total, 15, "running on its own result changes nothing");
+  }
+});
+
+test("card total: best-of adds only the counted rows, even when Flex cut its number", () => {
+  const rows = Array.from({ length: 8 }, () => markRow(1.87));
+  const stats = computeSectionStats(rows, 9, true);
+  assert.equal(stats.total.toFixed(2), "9.35");
+  assert.equal(stats.bestOf, 5);
+  assert.equal(computeSectionStats(rows, stats.total, true).total, stats.total);
+  assert.equal(computeSectionStats(Array.from({ length: 4 }, () => markRow(5)), 15, true).total, 15);
+  assert.equal(computeSectionStats([], 7, true).total, 7, "no rows: keep Flex's number");
+});
+
+test("computeFinal: the final is worth what is left of 100, and only valid marks count", () => {
+  assert.deepEqual(computeFinal(60, "45", "80"), { weight: 40, absolute: 22.5 });
+  assert.equal(computeFinal(60, "0", "80").absolute, 0);
+  assert.equal(computeFinal(90.65, "", "").weight, 9.35);
+  for (const [obtained, total] of [["", ""], ["45", ""], ["", "80"], ["90", "80"], ["-1", "80"], ["0", "0"]]) {
+    assert.equal(computeFinal(60, obtained, total).absolute, null, `${obtained}/${total}`);
+  }
+  assert.deepEqual(computeFinal(100, "45", "80"), { weight: 0, absolute: null });
+  assert.equal(computeFinal(105, "45", "80").weight, 0);
 });
 
 test("computeAttendanceStats converts 2 Late (L) = 1 Absent, skips Holidays, and tracks hours", () => {
@@ -285,15 +309,6 @@ test("gradeTextToPoints supports FA and rejects Object.prototype keys", () => {
   assert.equal(gradeTextToPoints("FA"), 0);
   assert.equal(gradeTextToPoints("toString"), -1);
   assert.equal(gradeTextToPoints("constructor"), -1);
-});
-
-test("sortBestOffItems prioritizes graded items", () => {
-  const items = [
-    { name: "Q1", obtained: 0, total: 10, isGraded: false },
-    { name: "Q2", obtained: 0, total: 10, isGraded: true }
-  ];
-  const top1 = sortBestOffItems(items, 1);
-  assert.equal(top1[0].name, "Q2");
 });
 
 test("matchRoute handles /Index, subpaths, and blocks login routes", () => {

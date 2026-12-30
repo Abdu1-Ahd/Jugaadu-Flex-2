@@ -6,7 +6,6 @@ if (typeof module !== "undefined") {
     extractCourseId,
     extractCourseName,
     gradeTextToPoints,
-    sortBestOffItems,
     computeMarksTotals,
     computeAttendanceStats,
     computeGpa,
@@ -15,6 +14,7 @@ if (typeof module !== "undefined") {
     matchRoute,
     runMarks,
     pickBest,
-    computeSectionStats
+    computeSectionStats,
+    computeFinal
   };
 }

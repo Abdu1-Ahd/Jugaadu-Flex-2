@@ -1,76 +1,65 @@
 <!doctype html><html><body>
+<script>
+// Flex rewrites these two cells by id when a Grand Total header is clicked.
+function ftn_calculateMarks(id) {
+  for (const [name, value] of [["ColMarks", "1.00"], ["ObtMarks", "2.00"]]) {
+    const cell = document.getElementById("Grandtotal" + name + "_" + id);
+    if (cell) cell.textContent = value;
+  }
+}
+</script>
 <div class="m-content"><div class="m-portlet__body">
-<div class="tab-pane" id="c1"><h5>CS1000-Intro to Testing (A)</h5>
-<button type="button" onclick="ftn_calculateMarks('101')">Show total</button>
-<div class="card"><div class="card-header"><button type="button">Quiz</button></div>
-<div id="c1-Quiz"><table><tbody>
-<tr class="calculationrow"><td class="weightage">5</td>
-<td class="ObtMarks">9</td>
-<td class="GrandTotal">10</td>
-<td class="AverageMarks">8</td>
-<td class="MinMarks">0</td>
-<td class="MaxMarks">10</td></tr>
-<tr class="calculationrow"><td class="weightage">5</td>
-<td class="ObtMarks">9</td>
-<td class="GrandTotal">10</td>
-<td class="AverageMarks">7</td>
-<td class="MinMarks">0</td>
-<td class="MaxMarks">10</td></tr>
-<tr class="calculationrow"><td class="weightage">5</td>
-<td class="ObtMarks">9</td>
-<td class="GrandTotal">10</td>
-<td class="AverageMarks">5</td>
-<td class="MinMarks">0</td>
-<td class="MaxMarks">10</td></tr>
-<tr class="calculationrow"><td class="weightage">5</td>
-<td class="ObtMarks">1</td>
-<td class="GrandTotal">10</td>
-<td class="AverageMarks">3</td>
-<td class="MinMarks">0</td>
-<td class="MaxMarks">10</td></tr>
-<tr class="totalColumn_101"><td class="totalColweightage">15</td>
-<td class="totalColObtMarks">13.5</td>
-<td class="totalColAverageMarks"></td>
-<td class="totalColMinMarks"></td>
-<td class="totalColMaxMarks"></td></tr>
-</tbody></table></div></div>
-<div class="card"><div class="card-header"><button type="button">Sessional I</button></div>
-<div id="c1-Sessional-I"><table><tbody>
-<tr class="calculationrow"><td class="weightage">20</td>
-<td class="ObtMarks">30</td>
-<td class="GrandTotal">40</td>
-<td class="AverageMarks">20</td>
-<td class="MinMarks">5</td>
-<td class="MaxMarks">40</td></tr>
-<tr class="totalColumn_101"><td class="totalColweightage">20</td>
-<td class="totalColObtMarks">15</td>
-<td class="totalColAverageMarks"></td>
-<td class="totalColMinMarks"></td>
-<td class="totalColMaxMarks"></td></tr>
-</tbody></table></div></div>
-<div id="c1-Grand_Total_Marks"><table><tbody></tbody></table></div></div>
-<div class="tab-pane" id="c2"><h5>CS2000-Fixtures 101 (B)</h5>
-<button type="button" onclick="ftn_calculateMarks('202')">Show total</button>
-<div class="card"><div class="card-header"><button type="button">Sessional I</button></div>
-<div id="c2-Sessional-I"><table><tbody>
-<tr class="calculationrow"><td class="weightage">5</td>
-<td class="ObtMarks">8</td>
-<td class="GrandTotal">10</td>
-<td class="AverageMarks">6</td>
-<td class="MinMarks">1</td>
-<td class="MaxMarks">9</td></tr>
-<tr class="calculationrow"><td class="weightage">5</td>
-<td class="ObtMarks">8</td>
-<td class="GrandTotal">10</td>
-<td class="AverageMarks"></td>
-<td class="MinMarks">1</td>
-<td class="MaxMarks">9</td></tr>
-<tr class="totalColumn_202"><td class="totalColweightage">10</td>
-<td class="totalColObtMarks">8</td>
-<td class="totalColAverageMarks"></td>
-<td class="totalColMinMarks"></td>
-<td class="totalColMaxMarks"></td></tr>
-</tbody></table></div></div>
-<div id="c2-Grand_Total_Marks"><table><tbody></tbody></table></div></div>
+<select id="SemId"><option value="20263" selected>Fall 2026</option></select>
+<div class="tab-pane" id="c1"><div id="accordion-c1"><h5>CS1000-Intro to Testing (A)</h5>
+<div class="card"><div class="card-header" id="Quiz"><h5 class="mb-0"><button type="button" class="btn btn-link" data-toggle="collapse" data-target="#c1-Quiz" aria-expanded="true" aria-controls="c1-Quiz">Quiz</button></h5></div>
+<div id="c1-Quiz" class="collapse show" data-parent="#accordion-c1" aria-labelledby="Quiz"><div class="card-body"><table class="sum_table table m-table m-table--head-bg-info table-bordered table-str" width="100%"><thead><tr class="titlerow"><th class="text-center">Quiz #</th><th class="text-center">Weightage</th><th class="text-center">Obtained Marks</th><th class="text-center">Total Marks</th><th class="text-center">Average</th><th class="text-center">Standard Deviation</th><th class="text-center">Minimum</th><th class="text-center">Maximum</th></tr></thead><tbody>
+<tr class="calculationrow"><td class="text-center">1</td><td class="text-center weightage">5</td><td class="text-center ObtMarks">9</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks">8</td><td class="text-center"></td><td class="text-center MinMarks">0</td><td class="text-center MaxMarks">10</td></tr>
+<tr class="calculationrow"><td class="text-center">2</td><td class="text-center weightage">5</td><td class="text-center ObtMarks">9</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks">7</td><td class="text-center"></td><td class="text-center MinMarks">0</td><td class="text-center MaxMarks">10</td></tr>
+<tr class="calculationrow"><td class="text-center">3</td><td class="text-center weightage">5</td><td class="text-center ObtMarks">9</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks">5</td><td class="text-center"></td><td class="text-center MinMarks">0</td><td class="text-center MaxMarks">10</td></tr>
+<tr class="calculationrow"><td class="text-center">4</td><td class="text-center weightage">5</td><td class="text-center ObtMarks">1</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks">3</td><td class="text-center"></td><td class="text-center MinMarks">0</td><td class="text-center MaxMarks">10</td></tr>
+<tr class="totalColumn_101"><td class="text-center">Total</td><td class="text-center totalColweightage">15</td><td class="text-center totalColObtMarks">13.5</td><td class="text-center totalColGrandTotal"></td><td class="text-center totalColAverageMarks"></td><td class="text-center totalColStdDev"></td><td class="text-center totalColMinMarks"></td><td class="text-center totalColMaxMarks"></td></tr>
+</tbody></table></div></div></div>
+<div class="card"><div class="card-header" id="Sessional I"><h5 class="mb-0"><button type="button" class="btn btn-link collapsed" data-toggle="collapse" data-target="#c1-Sessional_I" aria-expanded="false" aria-controls="c1-Sessional_I">Sessional I</button></h5></div>
+<div id="c1-Sessional_I" class="collapse" data-parent="#accordion-c1" aria-labelledby="Sessional I"><div class="card-body"><table class="sum_table table m-table m-table--head-bg-info table-bordered table-str" width="100%"><thead><tr class="titlerow"><th class="text-center">Sessional I #</th><th class="text-center">Weightage</th><th class="text-center">Obtained Marks</th><th class="text-center">Total Marks</th><th class="text-center">Average</th><th class="text-center">Standard Deviation</th><th class="text-center">Minimum</th><th class="text-center">Maximum</th></tr></thead><tbody>
+<tr class="calculationrow"><td class="text-center">1</td><td class="text-center weightage">20</td><td class="text-center ObtMarks">30</td><td class="text-center GrandTotal">40</td><td class="text-center AverageMarks">20</td><td class="text-center"></td><td class="text-center MinMarks">5</td><td class="text-center MaxMarks">40</td></tr>
+<tr class="totalColumn_101"><td class="text-center">Total</td><td class="text-center totalColweightage">20</td><td class="text-center totalColObtMarks">15</td><td class="text-center totalColGrandTotal"></td><td class="text-center totalColAverageMarks"></td><td class="text-center totalColStdDev"></td><td class="text-center totalColMinMarks"></td><td class="text-center totalColMaxMarks"></td></tr>
+</tbody></table></div></div></div>
+<div class="card"><div class="card-header" id="Grand Total Marks"><h5 class="mb-0"><button type="button" class="btn btn-link collapsed" onclick="ftn_calculateMarks('101')" data-toggle="collapse" data-target="#c1-Grand_Total_Marks" aria-expanded="false" aria-controls="c1-Grand_Total_Marks">Grand Total Marks</button></h5></div>
+<div id="c1-Grand_Total_Marks" class="collapse" data-parent="#accordion-c1" aria-labelledby="Grand Total Marks"><div class="card-body"><table class="sum_table table m-table m-table--head-bg-info table-bordered table-str" width="100%"><thead><tr class="titlerow"><th class="text-center">Total Marks</th><th class="text-center">Obtained Marks</th><th class="text-center">Class Average</th><th class="text-center">Min</th><th class="text-center">Max</th><th class="text-center">Std Dev</th></tr></thead><tbody></tbody></table></div></div></div>
+</div></div>
+<div class="tab-pane" id="c2"><div id="accordion-c2"><h5>CS2000-Fixtures 101 (B)</h5>
+<div class="card"><div class="card-header" id="Sessional I"><h5 class="mb-0"><button type="button" class="btn btn-link collapsed" data-toggle="collapse" data-target="#c2-Sessional_I" aria-expanded="false" aria-controls="c2-Sessional_I">Sessional I</button></h5></div>
+<div id="c2-Sessional_I" class="collapse" data-parent="#accordion-c2" aria-labelledby="Sessional I"><div class="card-body"><table class="sum_table table m-table m-table--head-bg-info table-bordered table-str" width="100%"><thead><tr class="titlerow"><th class="text-center">Sessional I #</th><th class="text-center">Weightage</th><th class="text-center">Obtained Marks</th><th class="text-center">Total Marks</th><th class="text-center">Average</th><th class="text-center">Standard Deviation</th><th class="text-center">Minimum</th><th class="text-center">Maximum</th></tr></thead><tbody>
+<tr class="calculationrow"><td class="text-center">1</td><td class="text-center weightage">5</td><td class="text-center ObtMarks">8</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks">6</td><td class="text-center"></td><td class="text-center MinMarks">1</td><td class="text-center MaxMarks">9</td></tr>
+<tr class="calculationrow"><td class="text-center">2</td><td class="text-center weightage">5</td><td class="text-center ObtMarks">8</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks"></td><td class="text-center"></td><td class="text-center MinMarks">1</td><td class="text-center MaxMarks">9</td></tr>
+<tr class="totalColumn_202"><td class="text-center">Total</td><td class="text-center totalColweightage">10</td><td class="text-center totalColObtMarks">8</td><td class="text-center totalColGrandTotal"></td><td class="text-center totalColAverageMarks"></td><td class="text-center totalColStdDev"></td><td class="text-center totalColMinMarks"></td><td class="text-center totalColMaxMarks"></td></tr>
+</tbody></table></div></div></div>
+<div class="card"><div class="card-header" id="Sessional II"><h5 class="mb-0"><button type="button" class="btn btn-link collapsed" data-toggle="collapse" data-target="#c2-Sessional_II" aria-expanded="false" aria-controls="c2-Sessional_II">Sessional II</button></h5></div>
+<div id="c2-Sessional_II" class="collapse" data-parent="#accordion-c2" aria-labelledby="Sessional II"><div class="card-body"><table class="sum_table table m-table m-table--head-bg-info table-bordered table-str" width="100%"><thead><tr class="titlerow"><th class="text-center">Sessional II #</th><th class="text-center">Weightage</th><th class="text-center">Obtained Marks</th><th class="text-center">Total Marks</th><th class="text-center">Average</th><th class="text-center">Standard Deviation</th><th class="text-center">Minimum</th><th class="text-center">Maximum</th></tr></thead><tbody>
+<tr class="calculationrow"><td class="text-center">1</td><td class="text-center weightage">4.31</td><td class="text-center ObtMarks">7</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks">10</td><td class="text-center"></td><td class="text-center MinMarks">10</td><td class="text-center MaxMarks">10</td></tr>
+<tr class="calculationrow"><td class="text-center">2</td><td class="text-center weightage">2.17</td><td class="text-center ObtMarks">7</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks">10</td><td class="text-center"></td><td class="text-center MinMarks">10</td><td class="text-center MaxMarks">10</td></tr>
+<tr class="calculationrow"><td class="text-center">3</td><td class="text-center weightage">4.55</td><td class="text-center ObtMarks">7</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks">10</td><td class="text-center"></td><td class="text-center MinMarks">10</td><td class="text-center MaxMarks">10</td></tr>
+<tr class="calculationrow"><td class="text-center">4</td><td class="text-center weightage">3.96</td><td class="text-center ObtMarks">7</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks">10</td><td class="text-center"></td><td class="text-center MinMarks">10</td><td class="text-center MaxMarks">10</td></tr>
+<tr class="totalColumn_202"><td class="text-center">Total</td><td class="text-center totalColweightage">14</td><td class="text-center totalColObtMarks">6.25</td><td class="text-center totalColGrandTotal"></td><td class="text-center totalColAverageMarks"></td><td class="text-center totalColStdDev"></td><td class="text-center totalColMinMarks"></td><td class="text-center totalColMaxMarks"></td></tr>
+</tbody></table></div></div></div>
+<div class="card"><div class="card-header" id="Final Exam"><h5 class="mb-0"><button type="button" class="btn btn-link collapsed" data-toggle="collapse" data-target="#c2-Final_Exam" aria-expanded="false" aria-controls="c2-Final_Exam">Final Exam</button></h5></div>
+<div id="c2-Final_Exam" class="collapse" data-parent="#accordion-c2" aria-labelledby="Final Exam"><div class="card-body"><table class="sum_table table m-table m-table--head-bg-info table-bordered table-str" width="100%"><thead><tr class="titlerow"><th class="text-center">Final Exam #</th><th class="text-center">Weightage</th><th class="text-center">Obtained Marks</th><th class="text-center">Total Marks</th><th class="text-center">Average</th><th class="text-center">Standard Deviation</th><th class="text-center">Minimum</th><th class="text-center">Maximum</th></tr></thead><tbody></tbody></table></div></div></div>
+<div class="card"><div class="card-header" id="Grand Total Marks"><h5 class="mb-0"><button type="button" class="btn btn-link collapsed" onclick="ftn_calculateMarks('202')" data-toggle="collapse" data-target="#c2-Grand_Total_Marks" aria-expanded="false" aria-controls="c2-Grand_Total_Marks">Grand Total Marks</button></h5></div>
+<div id="c2-Grand_Total_Marks" class="collapse" data-parent="#accordion-c2" aria-labelledby="Grand Total Marks"><div class="card-body"><table class="sum_table table m-table m-table--head-bg-info table-bordered table-str" width="100%"><thead><tr class="titlerow"><th class="text-center">Total Marks</th><th class="text-center">Obtained Marks</th><th class="text-center">Class Average</th><th class="text-center">Min</th><th class="text-center">Max</th><th class="text-center">Std Dev</th></tr></thead><tbody></tbody></table></div></div></div>
+</div></div>
+<div class="tab-pane" id="c3"><div id="accordion-c3"><h5>CS3000-Published Final (C)</h5>
+<div class="card"><div class="card-header" id="Quiz"><h5 class="mb-0"><button type="button" class="btn btn-link collapsed" data-toggle="collapse" data-target="#c3-Quiz" aria-expanded="false" aria-controls="c3-Quiz">Quiz</button></h5></div>
+<div id="c3-Quiz" class="collapse" data-parent="#accordion-c3" aria-labelledby="Quiz"><div class="card-body"><table class="sum_table table m-table m-table--head-bg-info table-bordered table-str" width="100%"><thead><tr class="titlerow"><th class="text-center">Quiz #</th><th class="text-center">Weightage</th><th class="text-center">Obtained Marks</th><th class="text-center">Total Marks</th><th class="text-center">Average</th><th class="text-center">Standard Deviation</th><th class="text-center">Minimum</th><th class="text-center">Maximum</th></tr></thead><tbody>
+<tr class="calculationrow"><td class="text-center">1</td><td class="text-center weightage">10</td><td class="text-center ObtMarks">7</td><td class="text-center GrandTotal">10</td><td class="text-center AverageMarks">5</td><td class="text-center"></td><td class="text-center MinMarks">1</td><td class="text-center MaxMarks">9</td></tr>
+<tr class="totalColumn_303"><td class="text-center">Total</td><td class="text-center totalColweightage">10</td><td class="text-center totalColObtMarks">7</td><td class="text-center totalColGrandTotal"></td><td class="text-center totalColAverageMarks"></td><td class="text-center totalColStdDev"></td><td class="text-center totalColMinMarks"></td><td class="text-center totalColMaxMarks"></td></tr>
+</tbody></table></div></div></div>
+<div class="card"><div class="card-header" id="Final Exam"><h5 class="mb-0"><button type="button" class="btn btn-link collapsed" data-toggle="collapse" data-target="#c3-Final_Exam" aria-expanded="false" aria-controls="c3-Final_Exam">Final Exam</button></h5></div>
+<div id="c3-Final_Exam" class="collapse" data-parent="#accordion-c3" aria-labelledby="Final Exam"><div class="card-body"><table class="sum_table table m-table m-table--head-bg-info table-bordered table-str" width="100%"><thead><tr class="titlerow"><th class="text-center">Final Exam #</th><th class="text-center">Weightage</th><th class="text-center">Obtained Marks</th><th class="text-center">Total Marks</th><th class="text-center">Average</th><th class="text-center">Standard Deviation</th><th class="text-center">Minimum</th><th class="text-center">Maximum</th></tr></thead><tbody>
+<tr class="calculationrow"><td class="text-center">1</td><td class="text-center weightage">50</td><td class="text-center ObtMarks">30</td><td class="text-center GrandTotal">100</td><td class="text-center AverageMarks">60</td><td class="text-center"></td><td class="text-center MinMarks">20</td><td class="text-center MaxMarks">90</td></tr>
+<tr class="totalColumn_303"><td class="text-center">Total</td><td class="text-center totalColweightage">50</td><td class="text-center totalColObtMarks">15</td><td class="text-center totalColGrandTotal"></td><td class="text-center totalColAverageMarks"></td><td class="text-center totalColStdDev"></td><td class="text-center totalColMinMarks"></td><td class="text-center totalColMaxMarks"></td></tr>
+</tbody></table></div></div></div>
+<div class="card"><div class="card-header" id="Grand Total Marks"><h5 class="mb-0"><button type="button" class="btn btn-link collapsed" onclick="ftn_calculateMarks('303')" data-toggle="collapse" data-target="#c3-Grand_Total_Marks" aria-expanded="false" aria-controls="c3-Grand_Total_Marks">Grand Total Marks</button></h5></div>
+<div id="c3-Grand_Total_Marks" class="collapse" data-parent="#accordion-c3" aria-labelledby="Grand Total Marks"><div class="card-body"><table class="sum_table table m-table m-table--head-bg-info table-bordered table-str" width="100%"><thead><tr class="titlerow"><th class="text-center">Total Marks</th><th class="text-center">Obtained Marks</th><th class="text-center">Class Average</th><th class="text-center">Min</th><th class="text-center">Max</th><th class="text-center">Std Dev</th></tr></thead><tbody></tbody></table></div></div></div>
+</div></div>
 </div></div>
 </body></html>

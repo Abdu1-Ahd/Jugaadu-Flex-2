@@ -2,7 +2,7 @@ var ROUTES = {
   "/": detectAndCacheDegreeHint,
   "/home": detectAndCacheDegreeHint,
   "/student/printadmitcard": enhanceAdmitPage,
-  "/student/studentmarks": runMarks,
+  "/student/studentmarks": () => loadFinals().then(runMarks),
   "/student/studentattendance": runAttendance,
   "/student/transcript": runGpa,
   "/student/tentativestudyplan": () => runFee(),
@@ -15,7 +15,7 @@ var ROUTES = {
 };
 
 var MESSAGE_ACTIONS = {
-  runMarks: () => runMarks(),
+  runMarks: () => loadFinals().then(runMarks),
   runAttendance: () => runAttendance(),
   runGpa: () => runGpa(),
   runFee: (msg) => runFee(msg.feePerCredit),

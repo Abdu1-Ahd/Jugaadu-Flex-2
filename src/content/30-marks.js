@@ -6,6 +6,138 @@ function buildTabLabelMap() {
   return map;
 }
 
+// Final exam marks the student typed, by "semester:course". Kept in this browser only.
+var savedFinals = {};
+
+async function loadFinals() {
+  try {
+    savedFinals = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks || {};
+  } catch (err) {
+    logError("reading final marks", err);
+  }
+}
+
+async function saveFinal(key, marks) {
+  savedFinals[key] = marks;
+  try {
+    // Read again first, so another open tab's courses are not overwritten.
+    const stored = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks;
+    saveLocal({ finalMarks: { ...stored, [key]: marks } });
+  } catch (err) {
+    logError("saving final marks", err);
+  }
+}
+
+/** True once Flex itself shows a mark in the card. */
+function hasPublishedMarks(section) {
+  return Array.from(section?.querySelectorAll(".ObtMarks") || []).some((cell) => !["", "-"].includes(cell.textContent.trim()));
+}
+
+/** An empty Final Exam card, copied from a neighbouring card so it keeps the portal's own look. */
+function buildFinalCard(template, courseId) {
+  const card = template.cloneNode(true);
+  const id = `${courseId}-Final_Exam`;
+  const header = card.querySelector(".card-header");
+  const toggle = header.querySelector("button, a");
+  const collapse = card.querySelector(".collapse");
+  const table = card.querySelector("table");
+
+  header.id = `${id}-head`;
+  toggle.textContent = "Final Exam";
+  toggle.removeAttribute("onclick");
+  toggle.classList.add("collapsed");
+  toggle.setAttribute("data-target", `#${id}`);
+  toggle.setAttribute("aria-controls", id);
+  toggle.setAttribute("aria-expanded", "false");
+  collapse.id = id;
+  collapse.className = "collapse";
+  collapse.setAttribute("aria-labelledby", header.id);
+
+  const headRow = el("tr", "titlerow");
+  for (const title of ["Question #", "Weightage", "Obtained Marks", "Total Marks", "Average", "Standard Deviation", "Minimum", "Maximum"]) {
+    headRow.appendChild(el("th", "text-center", title));
+  }
+  const thead = el("thead");
+  thead.appendChild(headRow);
+  table.replaceChildren(thead, el("tbody"));
+  return card;
+}
+
+/** The input row and the total row of a final Flex has not published. Built once, so typing survives re-runs. */
+function finalRows(section, key) {
+  const table = section.querySelector("table");
+  if (!table) return null;
+  const tbody = table.querySelector("tbody") || table.appendChild(el("tbody"));
+  if (!tbody.querySelector(".jugadu-final-row")) {
+    const inputs = ["obtained", "total"].map((name) => {
+      const input = el("input", "form-control form-control-sm jugadu-final-input");
+      input.type = "number";
+      input.min = "0";
+      input.step = "any";
+      input.name = name;
+      input.value = savedFinals[key]?.[name] ?? "";
+      input.setAttribute("aria-label", `Final exam ${name} marks`);
+      return input;
+    });
+    const row = (cls, values) => {
+      const tr = el("tr", cls);
+      for (const value of values) {
+        const td = el("td", "text-center");
+        td.append(value);
+        tr.appendChild(td);
+      }
+      return tr;
+    };
+    for (const input of inputs) {
+      input.addEventListener("change", () => {
+        saveFinal(key, { obtained: inputs[0].value, total: inputs[1].value });
+        runMarks();
+      });
+    }
+    for (const other of table.querySelectorAll("tbody")) {
+      if (other !== tbody) other.remove();
+    }
+    tbody.replaceChildren(
+      row("jugadu-final-row", ["1", "", inputs[0], inputs[1], "", "", "", ""]),
+      row("jugadu-final-row jugadu-final-total", ["Total", "", "", "", "", "", "", ""])
+    );
+  }
+  return {
+    obtained: tbody.querySelector('input[name="obtained"]'),
+    total: tbody.querySelector('input[name="total"]'),
+    totalCells: tbody.querySelector(".jugadu-final-total").cells
+  };
+}
+
+/**
+ * Show the final exam card of a course whose final Flex has not published, creating the card if needed.
+ * Returns the marks to count, or null while there is nothing valid to count.
+ */
+function fillFinal(courseEl, courseId, otherTotal, template, grandCard) {
+  let section = courseEl.querySelector('[id$="-Final_Exam"]');
+  if (computeFinal(otherTotal).weight <= 0) return null;
+  if (!section) {
+    if (typeof template?.cloneNode !== "function") return null;
+    const card = buildFinalCard(template, courseId);
+    if (grandCard) grandCard.before(card);
+    else template.after(card);
+    section = card.querySelector(".collapse");
+  }
+  const semester = document.querySelector("#SemId")?.value || "";
+  const rows = finalRows(section, `${semester}:${courseId}`);
+  if (!rows) return null;
+
+  const { weight, absolute } = computeFinal(otherTotal, rows.obtained.value, rows.total.value);
+  rows.totalCells[1].textContent = String(weight);
+  rows.totalCells[2].textContent = absolute === null ? "" : absolute.toFixed(2);
+  const wrong = absolute === null && rows.obtained.value !== "" && rows.total.value !== "";
+  for (const input of [rows.obtained, rows.total]) {
+    input.classList.toggle("is-invalid", wrong);
+    input.setAttribute("aria-invalid", String(wrong));
+  }
+  return absolute === null ? null : { weight, absolute };
+}
+
 function runMarks() {
   if (!onPage("student/studentmarks")) {
     return { ok: false, message: "Open the Marks page first." };
@@ -13,6 +145,7 @@ function runMarks() {
 
   const courses = document.querySelectorAll("div.tab-pane");
   const summaryRows = [];
+  let typedFinalCounted = false;
 
   for (const courseEl of courses) {
     const courseId = courseEl.id;
@@ -26,14 +159,20 @@ function runMarks() {
     const escapedId = CSS.escape(courseId);
     const totalRows = courseEl.querySelectorAll(`.totalColumn_${id}`);
     const sectionsData = [];
+    const finalSection = courseEl.querySelector('[id$="-Final_Exam"]');
+    const finalPublished = hasPublishedMarks(finalSection);
+    let lastCard = null;
 
     for (const totalRow of totalRows) {
       // The grand total row shares this class; reading it back would add the total to itself.
       if (totalRow.closest('[id$="-Grand_Total_Marks"]')) continue;
       const section = totalRow.closest("div[id]");
-      if (!section) continue;
+      if (!section || (section === finalSection && !finalPublished)) continue;
 
-      const localWeightage = parseFloatOrZero(totalRow.querySelector(".totalColweightage")?.textContent);
+      // Remember what Flex sent: the cell is overwritten with the corrected total below.
+      const weightCell = totalRow.querySelector(".totalColweightage");
+      if (weightCell) weightCell.jfFlexTotal ??= weightCell.textContent;
+      const flexTotal = parseFloatOrZero(weightCell?.jfFlexTotal);
       const localObtained = parseFloatOrZero(totalRow.querySelector(".totalColObtMarks")?.textContent);
 
       const rawRows = Array.from(section.querySelectorAll(".calculationrow")).map((r) => {
@@ -49,8 +188,10 @@ function runMarks() {
         };
       });
 
-      const stats = computeSectionStats(rawRows, localWeightage, BEST_OF_SECTION.test(section.id));
-      sectionsData.push({ localWeightage, localObtained, stats });
+      const stats = computeSectionStats(rawRows, flexTotal, BEST_OF_SECTION.test(section.id));
+      sectionsData.push({ localObtained, stats });
+      if (weightCell) weightCell.textContent = String(Number(stats.total.toFixed(2)));
+      lastCard = totalRow.closest(".card");
 
       // Fill the empty cells of the card's own total row, and name the best-of in its title.
       for (const [cls, value] of [
@@ -61,22 +202,33 @@ function runMarks() {
         const cell = totalRow.querySelector(`.${cls}`);
         if (cell) cell.textContent = stats.hasFigures ? `${value.toFixed(2)}${stats.partial ? "*" : ""}` : "";
       }
-      const title = totalRow.closest(".card")?.querySelector(".card-header button, .card-header a");
+      const title = lastCard?.querySelector(".card-header button, .card-header a");
       title?.querySelector(".jugadu-bestof")?.remove();
       if (stats.bestOf !== null) title?.append(el("span", "jugadu-bestof", ` (Best ${stats.bestOf} of ${rawRows.length})`));
+    }
+
+    const grandCollapse = courseEl.querySelector(`div[id="${escapedId}-Grand_Total_Marks"]`);
+    if (sectionsData.length > 0 && !finalPublished) {
+      const published = computeMarksTotals(sectionsData);
+      const final = fillFinal(courseEl, courseId, published.globalWeightage, lastCard, grandCollapse?.closest?.(".card"));
+      if (final) {
+        // Typed marks add to obtained and total only; the class figures stay "before final".
+        sectionsData.push({ localObtained: final.absolute, stats: { total: final.weight, average: 0, minimum: 0, maximum: 0, partial: false } });
+        typedFinalCounted = true;
+      }
     }
 
     const totals = computeMarksTotals(sectionsData);
     // "*" marks class figures that are missing something Flex hasn't published.
     const classFigure = (value) => `${value.toFixed(2)}${totals.partial ? "*" : ""}`;
-    const grandCollapse = courseEl.querySelector(`div[id="${escapedId}-Grand_Total_Marks"]`);
     const grandContainer = grandCollapse?.querySelector("tbody");
     if (grandContainer) {
       grandCollapse.classList.add("show");
       const tr = el("tr", `totalColumn_${id} jugadu-grand-row`);
       const cells = [
-        ["totalColGrandTotal", `GrandtotalColMarks_${id}`, totals.globalWeightage.toFixed(2)],
-        ["totalColObtMarks", `GrandtotalObtMarks_${id}`, totals.globalObtained.toFixed(2)],
+        // No Flex ids on these two: its own script would overwrite them without the typed final.
+        ["totalColGrandTotal", null, totals.globalWeightage.toFixed(2)],
+        ["totalColObtMarks", null, totals.globalObtained.toFixed(2)],
         ["totalColAverageMark", `GrandtotalClassAvg_${id}`, classFigure(totals.globalAverage)],
         ["totalColMinMarks", `GrandtotalClassMin_${id}`, classFigure(totals.globalMinimum)],
         ["totalColMaxMarks", `GrandtotalClassMax_${id}`, classFigure(totals.globalMaximum)],
@@ -84,7 +236,7 @@ function runMarks() {
       ];
       for (const [cls, cid, val] of cells) {
         const td = el("td", `text-center ${cls}`, val);
-        td.id = cid;
+        if (cid) td.id = cid;
         tr.appendChild(td);
       }
       grandContainer.replaceChildren(tr);
@@ -96,9 +248,7 @@ function runMarks() {
       courseLabel,
       totals.globalObtained.toFixed(2),
       classFigure(totals.globalAverage),
-      classFigure(totals.globalMaximum),
-      classFigure(totals.globalMinimum),
-      totals.globalGradedWeightage.toFixed(2)
+      totals.globalWeightage.toFixed(2)
     ]);
   }
 
@@ -110,13 +260,18 @@ function runMarks() {
         host,
         "jugadu-marks-summary",
         "Overview",
-        ["Course", "Obtained", "Class Avg", "Max", "Min", "Graded Wt."],
+        ["Course", "Obtained Marks", "Class Average", "Total Marks"],
         summaryRows,
         {
           hint: "Class figures are estimates. * = Flex has not published all of them yet.",
           tableCls: "m-table m-table--head-bg-info table-striped"
         }
       );
+      if (typedFinalCounted) {
+        const tag = el("span", "jugadu-before-final", "before final");
+        tag.title = "Class figures do not include the finals you typed.";
+        document.querySelector("#jugadu-marks-summary th:nth-child(3)")?.append(tag);
+      }
     }
   }
 
