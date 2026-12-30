@@ -88,20 +88,82 @@ const cases = [
     }
   },
   {
-    name: "marks: card totals, best-of, grand total and the incomplete marker",
+    name: "marks: card totals, grand total, final exam card and overview",
     route: "/Student/StudentMarks", file: "marks.html", selector: "#jugadu-marks-summary",
     check: async (page) => {
       const overview = () => texts(page, "#jugadu-marks-summary tbody td");
-      const expected = [
-        "Intro to Testing", "28.50", "20.00", "35.00", "2.50", "35.00",
-        "Fixtures 101", "8.00", "3.00*", "4.50*", "0.50*", "10.00"
+      const head = () => texts(page, "#jugadu-marks-summary thead th");
+      const grand = (c) => texts(page, `#${c}-Grand_Total_Marks tbody td`);
+      const finalRows = (c) => page.$$eval(`#${c}-Final_Exam tbody tr`, (trs) => trs.map((tr) => [...tr.cells].map((td) => {
+        const input = td.querySelector("input");
+        return input ? `[${input.value}]` : td.textContent.trim();
+      })));
+      const rerun = async () => assert.equal((await page.evaluate(() => window.__send({ action: "runMarks" }))).ok, true);
+      // Leaving the box (Tab, Enter, a click elsewhere) is what recalculates.
+      const type = async (name, value) => {
+        const box = page.locator(`#c1-Final_Exam input[name=${name}]`);
+        await box.fill(value);
+        await box.blur();
+      };
+      const blank = (weight) => [["1", "", "[]", "[]", "", "", "", ""], ["Total", weight, "", "", "", "", "", ""]];
+
+      const before = [
+        "Intro to Testing", "28.50", "20.00", "35.00",
+        "Fixtures 101", "14.25", "17.99*", "25.00",
+        "Published Final", "22.00", "35.00", "60.00"
       ];
-      assert.deepEqual(await overview(), expected);
+      const columns = ["Course", "Obtained Marks", "Class Average", "Total Marks"];
+      assert.deepEqual(await head(), columns);
+      assert.deepEqual(await overview(), before);
       assert.deepEqual(await texts(page, "#c1 .jugadu-bestof"), ["(Best 3 of 4)"]);
-      assert.deepEqual(await texts(page, "#c1-Grand_Total_Marks td"), ["35.00", "28.50", "20.00", "2.50", "35.00", "-"]);
-      assert.equal((await page.evaluate(() => window.__send({ action: "runMarks" }))).ok, true);
-      assert.deepEqual(await overview(), expected, "running again must not add the grand total to itself");
+      assert.deepEqual(await grand("c1"), ["35.00", "28.50", "20.00", "2.50", "35.00", "-"]);
+      assert.deepEqual(await grand("c3"), ["60.00", "22.00", "35.00", "11.00", "54.00", "-"], "a published final counts");
+      assert.deepEqual(await texts(page, "#c2-Sessional_II .totalColweightage"), ["15"], "Flex's cut-down 14 is corrected");
+
+      // No card: one is made, styled like its neighbours, just above the grand total.
+      assert.deepEqual(await texts(page, "#accordion-c1 > .card:nth-last-child(2) button"), ["Final Exam"]);
+      assert.deepEqual(await texts(page, "#c1-Final_Exam th"), ["Question #", "Weightage", "Obtained Marks", "Total Marks", "Average", "Standard Deviation", "Minimum", "Maximum"]);
+      assert.equal(await page.getAttribute("#c1-Final_Exam table", "class"), await page.getAttribute("#c1-Sessional_I table", "class"));
+      assert.equal(await page.getAttribute("#accordion-c1 > .card:nth-last-child(2) button", "data-target"), "#c1-Final_Exam");
+      assert.deepEqual(await finalRows("c1"), blank("65"));
+      // Flex's own empty card is filled in, not duplicated.
+      assert.equal(await page.locator("#c2-Final_Exam").count(), 1);
+      assert.deepEqual(await finalRows("c2"), blank("75"));
+      assert.equal(await page.locator("#c3-Final_Exam input").count(), 0);
+
+      await type("obtained", "40");
+      assert.deepEqual(await overview(), before, "one box alone is not counted");
+      await type("total", "80");
+      const counted = ["Intro to Testing", "61.00", "20.00", "100.00", ...before.slice(4)];
+      assert.deepEqual(await overview(), counted);
+      assert.deepEqual(await grand("c1"), ["100.00", "61.00", "20.00", "2.50", "35.00", "-"]);
+      assert.deepEqual(await finalRows("c1"), [["1", "", "[40]", "[80]", "", "", "", ""], ["Total", "65", "32.50", "", "", "", "", ""]]);
+      assert.deepEqual(await head(), ["Course", "Obtained Marks", "Class Averagebefore final", "Total Marks"]);
+      assert.deepEqual(await stored(page, "finalMarks"), { "20263:c1": { obtained: "40", total: "80" } });
+
+      await page.click("#accordion-c1 >> text=Grand Total Marks");
+      assert.deepEqual(await grand("c1"), ["100.00", "61.00", "20.00", "2.50", "35.00", "-"], "Flex's own script must not undo the totals");
+
+      await rerun();
+      assert.deepEqual(await overview(), counted, "running again changes nothing");
+      assert.equal(await page.locator("#c1-Final_Exam").count(), 1);
       assert.equal(await page.locator(".jugadu-bestof").count(), 1);
+
+      await type("obtained", "90");
+      assert.deepEqual(await overview(), before, "more than the total is not counted");
+      assert.equal(await page.getAttribute("#c1-Final_Exam input[name=obtained]", "aria-invalid"), "true");
+      assert.deepEqual(await head(), columns, "no tag without a counted final");
+      await type("obtained", "0");
+      assert.deepEqual(await overview(), ["Intro to Testing", "28.50", "20.00", "100.00", ...before.slice(4)], "zero is a mark");
+    }
+  },
+  {
+    name: "marks: typed final marks come back after a reload",
+    route: "/Student/StudentMarks", file: "marks.html", selector: "#jugadu-marks-summary",
+    store: { finalMarks: { "20263:c1": { obtained: "40", total: "80" } } },
+    check: async (page) => {
+      assert.equal(await page.inputValue("#c1-Final_Exam input[name=obtained]"), "40");
+      assert.deepEqual((await texts(page, "#jugadu-marks-summary tbody td")).slice(0, 4), ["Intro to Testing", "61.00", "20.00", "100.00"]);
     }
   },
   {

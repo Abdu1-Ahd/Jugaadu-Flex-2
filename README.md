@@ -73,7 +73,9 @@ Once installed, the extension keeps itself current without the Chrome Web Store.
 
 ### 📊 Marks
 
-Open `/Student/StudentMarks`. Every course gets its **Grand Total Marks** row filled in, plus an **Overview** table (obtained, class average, graded weightage). Each section card gets its class figures filled in, and a card with a best-of rule says so in its title, for example **(Best 3 of 4)**.
+Open `/Student/StudentMarks`. Every course gets its **Grand Total Marks** row filled in, plus an **Overview** table (obtained marks, class average, total marks). Card totals that Flex cuts down to a whole number are rebuilt from the rows. Each section card gets its class figures filled in, and a card with a best-of rule says so in its title, for example **(Best 3 of 4)**.
+
+Until Flex publishes a final, the **Final Exam** card (added if the course has none) takes your own obtained and total marks. It is worth whatever the other cards leave of 100, and counts only once both are filled in. The Overview then marks the class average **before final**. What you type stays in this browser.
 
 > [!NOTE]
 > Your own totals come straight from your marks. Class **average, minimum and maximum** are *estimates* built from the per-assessment statistics on the page, because other students' data isn't available. A **\*** after a class figure means Flex has not published everything it is built from.

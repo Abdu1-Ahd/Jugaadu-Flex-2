@@ -34,27 +34,12 @@ function gradeTextToPoints(gradeText) {
   return Object.hasOwn(GRADE_MAP, key) ? GRADE_MAP[key] : GRADE_NONE;
 }
 
-/** Sort assessment items by graded status then percentage (obtained/total) descending and keep top `bestOff`. */
-function sortBestOffItems(items, bestOff) {
-  return [...items]
-    .sort((a, b) => {
-      const aGraded = a.isGraded !== false ? 1 : 0;
-      const bGraded = b.isGraded !== false ? 1 : 0;
-      if (bGraded !== aGraded) return bGraded - aGraded;
-      const aPct = a.total > 0 ? a.obtained / a.total : 0;
-      const bPct = b.total > 0 ? b.obtained / b.total : 0;
-      return bPct - aPct;
-    })
-    .slice(0, Math.max(0, bestOff));
-}
-
 /** Add up the section cards' total rows. */
 function computeMarksTotals(sectionsData) {
   const sum = (pick) => sectionsData.reduce((acc, sec) => acc + pick(sec), 0);
   return {
-    globalWeightage: sum((sec) => sec.localWeightage),
+    globalWeightage: sum((sec) => sec.stats.total),
     globalObtained: sum((sec) => sec.localObtained),
-    globalGradedWeightage: sum((sec) => sec.stats.gradedWeight),
     globalAverage: sum((sec) => sec.stats.average),
     globalMinimum: sum((sec) => sec.stats.minimum),
     globalMaximum: sum((sec) => sec.stats.maximum),
@@ -161,23 +146,50 @@ function pickBest(ranked, totalWeight) {
 }
 
 /**
+ * A card's real total. Flex sends it cut down to a whole number (14.99 arrives as 14, best 5 x 1.87
+ * as 9), so it is rebuilt from the rows, and Flex's figure is only a lower limit.
+ * ponytail: with best-of rows worth under 1 each, a cut total cannot say how many count; use the
+ * card's obtained marks to tell if that ever shows up.
+ */
+function sectionTotal(rows, flexTotal, hasBestOf) {
+  const rowSum = (list) => list.reduce((acc, r) => acc + r.weightage, 0);
+  const all = rowSum(rows);
+  const bestOf = hasBestOf && Math.floor(all + 1e-6) > flexTotal;
+  let total = rowSum(bestOf ? pickBest(rows, flexTotal) : rows);
+  // Flex cuts row weights to 2 decimals too, so 14.99 is really 15.
+  if (Math.ceil(total - 1e-6) - total <= 0.01 * rows.length + 1e-6) total = Math.ceil(total - 1e-6);
+  return { total: Math.max(total, flexTotal), bestOf };
+}
+
+/**
+ * The final exam is worth whatever the other cards leave of 100. `absolute` stays null, meaning
+ * "do not count it", until both marks make sense.
+ */
+function computeFinal(otherTotal, obtained, total) {
+  const weight = Math.max(0, Math.round((100 - otherTotal) * 100) / 100);
+  const got = parseStat(obtained);
+  const outOf = parseStat(total);
+  const counted = weight > 0 && outOf > 0 && got !== null && got >= 0 && got <= outOf;
+  return { weight, absolute: counted ? (got / outOf) * weight : null };
+}
+
+/**
  * One section card's total row. Class figures use the best rows by class average, never the
  * student's own marks, so every account in a section gets the same numbers.
  */
-function computeSectionStats(rows, totalWeight, hasBestOf) {
-  const limit = hasBestOf ? totalWeight : 0;
+function computeSectionStats(rows, flexTotal, hasBestOf) {
+  const { total, bestOf } = sectionTotal(rows, flexTotal, hasBestOf);
+  const limit = bestOf ? total : 0;
   const count = pickBest(rows, limit).length;
-  const own = pickBest(sortBestOffItems(rows.filter((r) => r.isGraded), rows.length), limit);
   const picked = pickBest(
     rows.filter((r) => r.total > 0 && r.average !== null).sort((a, b) => b.average / b.total - a.average / a.total),
     limit
   );
   const add = (key) => picked.reduce((acc, r) => acc + (r[key] * r.weightage) / r.total, 0);
-  const ownWeight = own.reduce((acc, r) => acc + r.weightage, 0);
   return {
+    total,
     bestOf: count < rows.length ? count : null,
     hasFigures: picked.length > 0,
-    gradedWeight: limit > 0 ? Math.min(ownWeight, limit) : ownWeight,
     average: add("average"),
     minimum: add("minimum"),
     maximum: add("maximum"),

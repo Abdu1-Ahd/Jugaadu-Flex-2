@@ -66,27 +66,12 @@ function gradeTextToPoints(gradeText) {
   return Object.hasOwn(GRADE_MAP, key) ? GRADE_MAP[key] : GRADE_NONE;
 }
 
-/** Sort assessment items by graded status then percentage (obtained/total) descending and keep top `bestOff`. */
-function sortBestOffItems(items, bestOff) {
-  return [...items]
-    .sort((a, b) => {
-      const aGraded = a.isGraded !== false ? 1 : 0;
-      const bGraded = b.isGraded !== false ? 1 : 0;
-      if (bGraded !== aGraded) return bGraded - aGraded;
-      const aPct = a.total > 0 ? a.obtained / a.total : 0;
-      const bPct = b.total > 0 ? b.obtained / b.total : 0;
-      return bPct - aPct;
-    })
-    .slice(0, Math.max(0, bestOff));
-}
-
 /** Add up the section cards' total rows. */
 function computeMarksTotals(sectionsData) {
   const sum = (pick) => sectionsData.reduce((acc, sec) => acc + pick(sec), 0);
   return {
-    globalWeightage: sum((sec) => sec.localWeightage),
+    globalWeightage: sum((sec) => sec.stats.total),
     globalObtained: sum((sec) => sec.localObtained),
-    globalGradedWeightage: sum((sec) => sec.stats.gradedWeight),
     globalAverage: sum((sec) => sec.stats.average),
     globalMinimum: sum((sec) => sec.stats.minimum),
     globalMaximum: sum((sec) => sec.stats.maximum),
@@ -193,23 +178,50 @@ function pickBest(ranked, totalWeight) {
 }
 
 /**
+ * A card's real total. Flex sends it cut down to a whole number (14.99 arrives as 14, best 5 x 1.87
+ * as 9), so it is rebuilt from the rows, and Flex's figure is only a lower limit.
+ * ponytail: with best-of rows worth under 1 each, a cut total cannot say how many count; use the
+ * card's obtained marks to tell if that ever shows up.
+ */
+function sectionTotal(rows, flexTotal, hasBestOf) {
+  const rowSum = (list) => list.reduce((acc, r) => acc + r.weightage, 0);
+  const all = rowSum(rows);
+  const bestOf = hasBestOf && Math.floor(all + 1e-6) > flexTotal;
+  let total = rowSum(bestOf ? pickBest(rows, flexTotal) : rows);
+  // Flex cuts row weights to 2 decimals too, so 14.99 is really 15.
+  if (Math.ceil(total - 1e-6) - total <= 0.01 * rows.length + 1e-6) total = Math.ceil(total - 1e-6);
+  return { total: Math.max(total, flexTotal), bestOf };
+}
+
+/**
+ * The final exam is worth whatever the other cards leave of 100. `absolute` stays null, meaning
+ * "do not count it", until both marks make sense.
+ */
+function computeFinal(otherTotal, obtained, total) {
+  const weight = Math.max(0, Math.round((100 - otherTotal) * 100) / 100);
+  const got = parseStat(obtained);
+  const outOf = parseStat(total);
+  const counted = weight > 0 && outOf > 0 && got !== null && got >= 0 && got <= outOf;
+  return { weight, absolute: counted ? (got / outOf) * weight : null };
+}
+
+/**
  * One section card's total row. Class figures use the best rows by class average, never the
  * student's own marks, so every account in a section gets the same numbers.
  */
-function computeSectionStats(rows, totalWeight, hasBestOf) {
-  const limit = hasBestOf ? totalWeight : 0;
+function computeSectionStats(rows, flexTotal, hasBestOf) {
+  const { total, bestOf } = sectionTotal(rows, flexTotal, hasBestOf);
+  const limit = bestOf ? total : 0;
   const count = pickBest(rows, limit).length;
-  const own = pickBest(sortBestOffItems(rows.filter((r) => r.isGraded), rows.length), limit);
   const picked = pickBest(
     rows.filter((r) => r.total > 0 && r.average !== null).sort((a, b) => b.average / b.total - a.average / a.total),
     limit
   );
   const add = (key) => picked.reduce((acc, r) => acc + (r[key] * r.weightage) / r.total, 0);
-  const ownWeight = own.reduce((acc, r) => acc + r.weightage, 0);
   return {
+    total,
     bestOf: count < rows.length ? count : null,
     hasFigures: picked.length > 0,
-    gradedWeight: limit > 0 ? Math.min(ownWeight, limit) : ownWeight,
     average: add("average"),
     minimum: add("minimum"),
     maximum: add("maximum"),
@@ -329,6 +341,138 @@ function buildTabLabelMap() {
   return map;
 }
 
+// Final exam marks the student typed, by "semester:course". Kept in this browser only.
+var savedFinals = {};
+
+async function loadFinals() {
+  try {
+    savedFinals = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks || {};
+  } catch (err) {
+    logError("reading final marks", err);
+  }
+}
+
+async function saveFinal(key, marks) {
+  savedFinals[key] = marks;
+  try {
+    // Read again first, so another open tab's courses are not overwritten.
+    const stored = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks;
+    saveLocal({ finalMarks: { ...stored, [key]: marks } });
+  } catch (err) {
+    logError("saving final marks", err);
+  }
+}
+
+/** True once Flex itself shows a mark in the card. */
+function hasPublishedMarks(section) {
+  return Array.from(section?.querySelectorAll(".ObtMarks") || []).some((cell) => !["", "-"].includes(cell.textContent.trim()));
+}
+
+/** An empty Final Exam card, copied from a neighbouring card so it keeps the portal's own look. */
+function buildFinalCard(template, courseId) {
+  const card = template.cloneNode(true);
+  const id = `${courseId}-Final_Exam`;
+  const header = card.querySelector(".card-header");
+  const toggle = header.querySelector("button, a");
+  const collapse = card.querySelector(".collapse");
+  const table = card.querySelector("table");
+
+  header.id = `${id}-head`;
+  toggle.textContent = "Final Exam";
+  toggle.removeAttribute("onclick");
+  toggle.classList.add("collapsed");
+  toggle.setAttribute("data-target", `#${id}`);
+  toggle.setAttribute("aria-controls", id);
+  toggle.setAttribute("aria-expanded", "false");
+  collapse.id = id;
+  collapse.className = "collapse";
+  collapse.setAttribute("aria-labelledby", header.id);
+
+  const headRow = el("tr", "titlerow");
+  for (const title of ["Question #", "Weightage", "Obtained Marks", "Total Marks", "Average", "Standard Deviation", "Minimum", "Maximum"]) {
+    headRow.appendChild(el("th", "text-center", title));
+  }
+  const thead = el("thead");
+  thead.appendChild(headRow);
+  table.replaceChildren(thead, el("tbody"));
+  return card;
+}
+
+/** The input row and the total row of a final Flex has not published. Built once, so typing survives re-runs. */
+function finalRows(section, key) {
+  const table = section.querySelector("table");
+  if (!table) return null;
+  const tbody = table.querySelector("tbody") || table.appendChild(el("tbody"));
+  if (!tbody.querySelector(".jugadu-final-row")) {
+    const inputs = ["obtained", "total"].map((name) => {
+      const input = el("input", "form-control form-control-sm jugadu-final-input");
+      input.type = "number";
+      input.min = "0";
+      input.step = "any";
+      input.name = name;
+      input.value = savedFinals[key]?.[name] ?? "";
+      input.setAttribute("aria-label", `Final exam ${name} marks`);
+      return input;
+    });
+    const row = (cls, values) => {
+      const tr = el("tr", cls);
+      for (const value of values) {
+        const td = el("td", "text-center");
+        td.append(value);
+        tr.appendChild(td);
+      }
+      return tr;
+    };
+    for (const input of inputs) {
+      input.addEventListener("change", () => {
+        saveFinal(key, { obtained: inputs[0].value, total: inputs[1].value });
+        runMarks();
+      });
+    }
+    for (const other of table.querySelectorAll("tbody")) {
+      if (other !== tbody) other.remove();
+    }
+    tbody.replaceChildren(
+      row("jugadu-final-row", ["1", "", inputs[0], inputs[1], "", "", "", ""]),
+      row("jugadu-final-row jugadu-final-total", ["Total", "", "", "", "", "", "", ""])
+    );
+  }
+  return {
+    obtained: tbody.querySelector('input[name="obtained"]'),
+    total: tbody.querySelector('input[name="total"]'),
+    totalCells: tbody.querySelector(".jugadu-final-total").cells
+  };
+}
+
+/**
+ * Show the final exam card of a course whose final Flex has not published, creating the card if needed.
+ * Returns the marks to count, or null while there is nothing valid to count.
+ */
+function fillFinal(courseEl, courseId, otherTotal, template, grandCard) {
+  let section = courseEl.querySelector('[id$="-Final_Exam"]');
+  if (computeFinal(otherTotal).weight <= 0) return null;
+  if (!section) {
+    if (typeof template?.cloneNode !== "function") return null;
+    const card = buildFinalCard(template, courseId);
+    if (grandCard) grandCard.before(card);
+    else template.after(card);
+    section = card.querySelector(".collapse");
+  }
+  const semester = document.querySelector("#SemId")?.value || "";
+  const rows = finalRows(section, `${semester}:${courseId}`);
+  if (!rows) return null;
+
+  const { weight, absolute } = computeFinal(otherTotal, rows.obtained.value, rows.total.value);
+  rows.totalCells[1].textContent = String(weight);
+  rows.totalCells[2].textContent = absolute === null ? "" : absolute.toFixed(2);
+  const wrong = absolute === null && rows.obtained.value !== "" && rows.total.value !== "";
+  for (const input of [rows.obtained, rows.total]) {
+    input.classList.toggle("is-invalid", wrong);
+    input.setAttribute("aria-invalid", String(wrong));
+  }
+  return absolute === null ? null : { weight, absolute };
+}
+
 function runMarks() {
   if (!onPage("student/studentmarks")) {
     return { ok: false, message: "Open the Marks page first." };
@@ -336,6 +480,7 @@ function runMarks() {
 
   const courses = document.querySelectorAll("div.tab-pane");
   const summaryRows = [];
+  let typedFinalCounted = false;
 
   for (const courseEl of courses) {
     const courseId = courseEl.id;
@@ -349,14 +494,20 @@ function runMarks() {
     const escapedId = CSS.escape(courseId);
     const totalRows = courseEl.querySelectorAll(`.totalColumn_${id}`);
     const sectionsData = [];
+    const finalSection = courseEl.querySelector('[id$="-Final_Exam"]');
+    const finalPublished = hasPublishedMarks(finalSection);
+    let lastCard = null;
 
     for (const totalRow of totalRows) {
       // The grand total row shares this class; reading it back would add the total to itself.
       if (totalRow.closest('[id$="-Grand_Total_Marks"]')) continue;
       const section = totalRow.closest("div[id]");
-      if (!section) continue;
+      if (!section || (section === finalSection && !finalPublished)) continue;
 
-      const localWeightage = parseFloatOrZero(totalRow.querySelector(".totalColweightage")?.textContent);
+      // Remember what Flex sent: the cell is overwritten with the corrected total below.
+      const weightCell = totalRow.querySelector(".totalColweightage");
+      if (weightCell) weightCell.jfFlexTotal ??= weightCell.textContent;
+      const flexTotal = parseFloatOrZero(weightCell?.jfFlexTotal);
       const localObtained = parseFloatOrZero(totalRow.querySelector(".totalColObtMarks")?.textContent);
 
       const rawRows = Array.from(section.querySelectorAll(".calculationrow")).map((r) => {
@@ -372,8 +523,10 @@ function runMarks() {
         };
       });
 
-      const stats = computeSectionStats(rawRows, localWeightage, BEST_OF_SECTION.test(section.id));
-      sectionsData.push({ localWeightage, localObtained, stats });
+      const stats = computeSectionStats(rawRows, flexTotal, BEST_OF_SECTION.test(section.id));
+      sectionsData.push({ localObtained, stats });
+      if (weightCell) weightCell.textContent = String(Number(stats.total.toFixed(2)));
+      lastCard = totalRow.closest(".card");
 
       // Fill the empty cells of the card's own total row, and name the best-of in its title.
       for (const [cls, value] of [
@@ -384,22 +537,33 @@ function runMarks() {
         const cell = totalRow.querySelector(`.${cls}`);
         if (cell) cell.textContent = stats.hasFigures ? `${value.toFixed(2)}${stats.partial ? "*" : ""}` : "";
       }
-      const title = totalRow.closest(".card")?.querySelector(".card-header button, .card-header a");
+      const title = lastCard?.querySelector(".card-header button, .card-header a");
       title?.querySelector(".jugadu-bestof")?.remove();
       if (stats.bestOf !== null) title?.append(el("span", "jugadu-bestof", ` (Best ${stats.bestOf} of ${rawRows.length})`));
+    }
+
+    const grandCollapse = courseEl.querySelector(`div[id="${escapedId}-Grand_Total_Marks"]`);
+    if (sectionsData.length > 0 && !finalPublished) {
+      const published = computeMarksTotals(sectionsData);
+      const final = fillFinal(courseEl, courseId, published.globalWeightage, lastCard, grandCollapse?.closest?.(".card"));
+      if (final) {
+        // Typed marks add to obtained and total only; the class figures stay "before final".
+        sectionsData.push({ localObtained: final.absolute, stats: { total: final.weight, average: 0, minimum: 0, maximum: 0, partial: false } });
+        typedFinalCounted = true;
+      }
     }
 
     const totals = computeMarksTotals(sectionsData);
     // "*" marks class figures that are missing something Flex hasn't published.
     const classFigure = (value) => `${value.toFixed(2)}${totals.partial ? "*" : ""}`;
-    const grandCollapse = courseEl.querySelector(`div[id="${escapedId}-Grand_Total_Marks"]`);
     const grandContainer = grandCollapse?.querySelector("tbody");
     if (grandContainer) {
       grandCollapse.classList.add("show");
       const tr = el("tr", `totalColumn_${id} jugadu-grand-row`);
       const cells = [
-        ["totalColGrandTotal", `GrandtotalColMarks_${id}`, totals.globalWeightage.toFixed(2)],
-        ["totalColObtMarks", `GrandtotalObtMarks_${id}`, totals.globalObtained.toFixed(2)],
+        // No Flex ids on these two: its own script would overwrite them without the typed final.
+        ["totalColGrandTotal", null, totals.globalWeightage.toFixed(2)],
+        ["totalColObtMarks", null, totals.globalObtained.toFixed(2)],
         ["totalColAverageMark", `GrandtotalClassAvg_${id}`, classFigure(totals.globalAverage)],
         ["totalColMinMarks", `GrandtotalClassMin_${id}`, classFigure(totals.globalMinimum)],
         ["totalColMaxMarks", `GrandtotalClassMax_${id}`, classFigure(totals.globalMaximum)],
@@ -407,7 +571,7 @@ function runMarks() {
       ];
       for (const [cls, cid, val] of cells) {
         const td = el("td", `text-center ${cls}`, val);
-        td.id = cid;
+        if (cid) td.id = cid;
         tr.appendChild(td);
       }
       grandContainer.replaceChildren(tr);
@@ -419,9 +583,7 @@ function runMarks() {
       courseLabel,
       totals.globalObtained.toFixed(2),
       classFigure(totals.globalAverage),
-      classFigure(totals.globalMaximum),
-      classFigure(totals.globalMinimum),
-      totals.globalGradedWeightage.toFixed(2)
+      totals.globalWeightage.toFixed(2)
     ]);
   }
 
@@ -433,13 +595,18 @@ function runMarks() {
         host,
         "jugadu-marks-summary",
         "Overview",
-        ["Course", "Obtained", "Class Avg", "Max", "Min", "Graded Wt."],
+        ["Course", "Obtained Marks", "Class Average", "Total Marks"],
         summaryRows,
         {
           hint: "Class figures are estimates. * = Flex has not published all of them yet.",
           tableCls: "m-table m-table--head-bg-info table-striped"
         }
       );
+      if (typedFinalCounted) {
+        const tag = el("span", "jugadu-before-final", "before final");
+        tag.title = "Class figures do not include the finals you typed.";
+        document.querySelector("#jugadu-marks-summary th:nth-child(3)")?.append(tag);
+      }
     }
   }
 
@@ -1273,7 +1440,7 @@ var ROUTES = {
   "/": detectAndCacheDegreeHint,
   "/home": detectAndCacheDegreeHint,
   "/student/printadmitcard": enhanceAdmitPage,
-  "/student/studentmarks": runMarks,
+  "/student/studentmarks": () => loadFinals().then(runMarks),
   "/student/studentattendance": runAttendance,
   "/student/transcript": runGpa,
   "/student/tentativestudyplan": () => runFee(),
@@ -1286,7 +1453,7 @@ var ROUTES = {
 };
 
 var MESSAGE_ACTIONS = {
-  runMarks: () => runMarks(),
+  runMarks: () => loadFinals().then(runMarks),
   runAttendance: () => runAttendance(),
   runGpa: () => runGpa(),
   runFee: (msg) => runFee(msg.feePerCredit),
@@ -1354,7 +1521,6 @@ if (typeof module !== "undefined") {
     extractCourseId,
     extractCourseName,
     gradeTextToPoints,
-    sortBestOffItems,
     computeMarksTotals,
     computeAttendanceStats,
     computeGpa,
@@ -1363,6 +1529,7 @@ if (typeof module !== "undefined") {
     matchRoute,
     runMarks,
     pickBest,
-    computeSectionStats
+    computeSectionStats,
+    computeFinal
   };
 }

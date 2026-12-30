@@ -93,6 +93,35 @@
   vertical-align: middle;
 }
 
+/* What the extension adds inside Flex tables uses the table's own font, size and colour. */
+.jugadu-before-final {
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+}
+
+.jugadu-final-row input.jugadu-final-input {
+  width: 90px;
+  height: auto;
+  margin: 0 auto;
+  padding: 0 6px;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  border: 1px solid #ccd0da;
+  border-radius: 4px;
+  appearance: textfield;
+}
+
+.jugadu-final-row input.jugadu-final-input::-webkit-inner-spin-button {
+  display: none;
+}
+
+.jugadu-final-row input.jugadu-final-input.is-invalid {
+  border-color: #dc2626;
+}
+
 #jugadu-attendance-summary .jugadu-summary-table td:first-child {
   text-align: center !important;
   padding-left: 3rem !important;
