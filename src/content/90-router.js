@@ -2,7 +2,8 @@ var ROUTES = {
   "/": detectAndCacheDegreeHint,
   "/home": detectAndCacheDegreeHint,
   "/student/printadmitcard": enhanceAdmitPage,
-  "/student/studentmarks": () => loadFinals().then(runMarks),
+  // Draw at once, then again with the finals: finding whose they are takes a request to Home.
+  "/student/studentmarks": () => { runMarks(); return loadFinals().then(runMarks); },
   "/student/studentattendance": runAttendance,
   "/student/transcript": runGpa,
   "/student/tentativestudyplan": () => runFee(),
@@ -49,6 +50,8 @@ if (typeof chrome !== "undefined" && chrome.storage?.local && !globalThis.__juga
   (async () => {
     const handler = matchRoute(window.location.pathname);
     if (!handler) return;
+    // Even with auto-run off: a later popup run must use whoever this page was loaded for.
+    if (onPage("student/studentmarks")) finalsLookup ??= getRollNo();
 
     let autoEnhance = true;
     try {
