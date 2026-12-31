@@ -6,12 +6,20 @@ function buildTabLabelMap() {
   return map;
 }
 
-// Final exam marks the student typed, by "semester:course". Kept in this browser only.
-var savedFinals = {};
+// Final exam marks the student typed. Kept in this browser only, by roll number, then "semester:course".
+var savedFinals = {}; // the signed-in student's part
+// No initial values: a second injection must not forget whose page this is.
+var finalsLookup;
+var finalsOwner; // roll number; undefined while looking, null when it can't be read
 
 async function loadFinals() {
+  if (!onPage("student/studentmarks")) return; // the popup can ask from any page: answer without a request
+  // Looked up once per page load, so signing in as someone else elsewhere doesn't move this page.
+  finalsLookup ??= getRollNo();
+  finalsOwner = await finalsLookup;
+  if (!finalsOwner) return;
   try {
-    savedFinals = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks || {};
+    savedFinals = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks?.[finalsOwner] || {};
   } catch (err) {
     logError("reading final marks", err);
   }
@@ -19,10 +27,12 @@ async function loadFinals() {
 
 async function saveFinal(key, marks) {
   savedFinals[key] = marks;
+  const owner = finalsOwner;
+  if (!owner) return; // unknown student: never write where another account could read it
   try {
-    // Read again first, so another open tab's courses are not overwritten.
+    // Read again first, so other students' marks and another open tab's courses are not overwritten.
     const stored = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks;
-    saveLocal({ finalMarks: { ...stored, [key]: marks } });
+    saveLocal({ finalMarks: { ...stored, [owner]: { ...stored?.[owner], [key]: marks } } });
   } catch (err) {
     logError("saving final marks", err);
   }
@@ -115,7 +125,8 @@ function finalRows(section, key) {
  */
 function fillFinal(courseEl, courseId, otherTotal, template, grandCard) {
   let section = courseEl.querySelector('[id$="-Final_Exam"]');
-  if (computeFinal(otherTotal).weight <= 0) return null;
+  // No boxes until we know whose they are; the router runs this again once the lookup ends.
+  if (finalsOwner === undefined || computeFinal(otherTotal).weight <= 0) return null;
   if (!section) {
     if (typeof template?.cloneNode !== "function") return null;
     const card = buildFinalCard(template, courseId);
@@ -126,6 +137,13 @@ function fillFinal(courseEl, courseId, otherTotal, template, grandCard) {
   const semester = document.querySelector("#SemId")?.value || "";
   const rows = finalRows(section, `${semester}:${courseId}`);
   if (!rows) return null;
+
+  const title = section.closest(".card")?.querySelector(".card-header button, .card-header a");
+  if (finalsOwner === null && title && !title.querySelector(".jugadu-not-saved")) {
+    const note = el("span", "jugadu-not-saved", " (Not saved)");
+    note.title = "Your roll number could not be read, so this final is not kept.";
+    title.append(note);
+  }
 
   const { weight, absolute } = computeFinal(otherTotal, rows.obtained.value, rows.total.value);
   rows.totalCells[1].textContent = String(weight);

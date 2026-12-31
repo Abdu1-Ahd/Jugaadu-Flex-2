@@ -75,7 +75,7 @@ Once installed, the extension keeps itself current without the Chrome Web Store.
 
 Open `/Student/StudentMarks`. Every course gets its **Grand Total Marks** row filled in, plus an **Overview** table (obtained marks, class average, total marks). Card totals that Flex cuts down to a whole number are rebuilt from the rows. Each section card gets its class figures filled in, and a card with a best-of rule says so in its title, for example **(Best 3 of 4)**.
 
-Until Flex publishes a final, the **Final Exam** card (added if the course has none) takes your own obtained and total marks. It is worth whatever the other cards leave of 100, and counts only once both are filled in. The Overview then marks the class average **before final**. What you type stays in this browser.
+Until Flex publishes a final, the **Final Exam** card (added if the course has none) takes your own obtained and total marks. It is worth whatever the other cards leave of 100, and counts only once both are filled in. The Overview then marks the class average **before final**. What you type stays in this browser, saved under your roll number, so another student signing in here sees only their own. If the roll number can't be read, the card says **Not saved**.
 
 > [!NOTE]
 > Your own totals come straight from your marks. Class **average, minimum and maximum** are *estimates* built from the per-assessment statistics on the page, because other students' data isn't available. A **\*** after a class figure means Flex has not published everything it is built from.
@@ -134,7 +134,7 @@ Compact sidebar, no more topbar overlap on narrow windows, a fixed double-arrow 
 ## 🔒 Privacy & permissions
 
 - Talks only to `flexstudent.nu.edu.pk` (using your existing session), `www.nu.edu.pk` (fee rate) and GitHub (`raw.githubusercontent.com`, with `cdn.jsdelivr.net` as a backup) to check for updates every few hours. Update checks send no personal data. No analytics, no other third-party servers.
-- Stores settings and caches locally in `chrome.storage.local`: auto-run, feedback choice, fee rate, degree level, your roll number (used to name the admit card file) and completed/in-progress course codes.
+- Stores settings and caches locally in `chrome.storage.local`: auto-run, feedback choice, fee rate, degree level, completed/in-progress course codes and the final exam marks you typed (by roll number).
 - While a FlexStudent tab is open, it reloads that page in the background every 10 minutes so that you are not signed out for being idle. This happens even with Auto-run off. It stops once you are signed out. On a shared computer, sign out when you are done.
 - Does not run on login pages.
 

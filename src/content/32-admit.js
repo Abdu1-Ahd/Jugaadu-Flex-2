@@ -4,22 +4,14 @@ function extractRollNo(docOrText) {
   return text.match(/Roll\s*No\.?\s*:?\s*(\d{2}[A-Z]-\d{4})/i)?.[1]?.toUpperCase() || null;
 }
 
-// Roll number lives only on the Home page: read it here, else cache, else fetch Home once.
+// Roll number lives only on the Home page. Always ask Flex: a stored copy could name the last student who signed in.
 async function getRollNo() {
   const here = extractRollNo(document);
-  if (here) {
-    saveLocal({ rollNo: here });
-    return here;
-  }
-  const { rollNo } = (await chrome.storage?.local?.get("rollNo")) || {};
-  if (rollNo) return rollNo;
+  if (here) return here;
   const home = Array.from(document.querySelectorAll("a")).find((a) => /^home$/i.test(a.textContent.trim()));
-  if (!home) return null;
   try {
-    const doc = await fetchDoc(home.getAttribute("href"));
-    const fetched = extractRollNo(doc);
-    if (fetched) saveLocal({ rollNo: fetched });
-    return fetched;
+    const doc = await fetchDoc(home?.getAttribute("href") || "/", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    return extractRollNo(doc);
   } catch (err) {
     logError("roll number fetch", err);
     return null;

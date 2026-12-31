@@ -42,6 +42,19 @@ const CHROME_STUB = `
 
 const texts = (page, selector) => page.$$eval(selector, (nodes) => nodes.map((n) => n.textContent.trim()));
 const stored = (page, key) => page.evaluate((k) => window.__store[k], key);
+// The roll number is only on Home ("/"); every other request gets the case's fixture.
+const home = (roll) => (request) => (new URL(request.url()).pathname === "/" ? `<p>${roll ? `Roll No: ${roll}` : "Home"}</p>` : undefined);
+const FINAL_BOX = "#c1-Final_Exam input[name=obtained]";
+let signedIn = "00F-0000";
+const mine = { "20263:c1": { obtained: "40", total: "80" } };
+const typeFinal = async (page, obtained, total) => {
+  for (const [name, value] of [["obtained", obtained], ["total", total]]) {
+    const box = page.locator(`#c1-Final_Exam input[name=${name}]`);
+    await box.fill(value);
+    await box.blur();
+  }
+};
+const firstCourse = async (page) => (await texts(page, "#jugadu-marks-summary tbody td")).slice(0, 4);
 
 const cases = [
   {
@@ -89,7 +102,7 @@ const cases = [
   },
   {
     name: "marks: card totals, grand total, final exam card and overview",
-    route: "/Student/StudentMarks", file: "marks.html", selector: "#jugadu-marks-summary",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home("00F-0000"),
     check: async (page) => {
       const overview = () => texts(page, "#jugadu-marks-summary tbody td");
       const head = () => texts(page, "#jugadu-marks-summary thead th");
@@ -139,7 +152,8 @@ const cases = [
       assert.deepEqual(await grand("c1"), ["100.00", "61.00", "20.00", "2.50", "35.00", "-"]);
       assert.deepEqual(await finalRows("c1"), [["1", "", "[40]", "[80]", "", "", "", ""], ["Total", "65", "32.50", "", "", "", "", ""]]);
       assert.deepEqual(await head(), ["Course", "Obtained Marks", "Class Averagebefore final", "Total Marks"]);
-      assert.deepEqual(await stored(page, "finalMarks"), { "20263:c1": { obtained: "40", total: "80" } });
+      assert.deepEqual(await stored(page, "finalMarks"), { "00F-0000": mine });
+      assert.equal(await page.locator(".jugadu-not-saved").count(), 0);
 
       await page.click("#accordion-c1 >> text=Grand Total Marks");
       assert.deepEqual(await grand("c1"), ["100.00", "61.00", "20.00", "2.50", "35.00", "-"], "Flex's own script must not undo the totals");
@@ -159,11 +173,68 @@ const cases = [
   },
   {
     name: "marks: typed final marks come back after a reload",
-    route: "/Student/StudentMarks", file: "marks.html", selector: "#jugadu-marks-summary",
-    store: { finalMarks: { "20263:c1": { obtained: "40", total: "80" } } },
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home("00F-0000"),
+    store: { finalMarks: { "00F-0000": mine } },
     check: async (page) => {
-      assert.equal(await page.inputValue("#c1-Final_Exam input[name=obtained]"), "40");
-      assert.deepEqual((await texts(page, "#jugadu-marks-summary tbody td")).slice(0, 4), ["Intro to Testing", "61.00", "20.00", "100.00"]);
+      assert.equal(await page.inputValue(FINAL_BOX), "40");
+      assert.deepEqual(await firstCourse(page), ["Intro to Testing", "61.00", "20.00", "100.00"]);
+    }
+  },
+  {
+    name: "marks: a second student sees none of the first one's finals",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home("00F-0001"),
+    store: { finalMarks: { "00F-0000": mine }, rollNo: "00F-0000" }, // rollNo: what the old build left behind
+    check: async (page) => {
+      assert.equal(await page.inputValue(FINAL_BOX), "");
+      await typeFinal(page, "20", "80");
+      assert.deepEqual(await stored(page, "finalMarks"), {
+        "00F-0000": mine,
+        "00F-0001": { "20263:c1": { obtained: "20", total: "80" } }
+      });
+    }
+  },
+  {
+    name: "marks: finals saved with no owner are not shown",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home("00F-0000"),
+    store: { finalMarks: mine },
+    check: async (page) => assert.equal(await page.inputValue(FINAL_BOX), "")
+  },
+  {
+    name: "marks: unknown student: nothing shown or written, the card says so",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home(null),
+    store: { finalMarks: { "00F-0000": mine } },
+    check: async (page) => {
+      assert.equal(await page.inputValue(FINAL_BOX), "");
+      await typeFinal(page, "40", "80");
+      assert.deepEqual(await firstCourse(page), ["Intro to Testing", "61.00", "20.00", "100.00"]);
+      assert.deepEqual(await stored(page, "finalMarks"), { "00F-0000": mine });
+      assert.equal(await page.locator("#accordion-c1 .jugadu-not-saved").count(), 1);
+    }
+  },
+  {
+    name: "marks: signing in as someone else elsewhere does not move an open page",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX,
+    // Home answers with the first student once, then with the second.
+    serve: (() => {
+      let asked = 0;
+      return (request) => (new URL(request.url()).pathname === "/" ? home(asked++ ? "00F-0001" : "00F-0000")(request) : undefined);
+    })(),
+    check: async (page) => {
+      assert.equal((await page.evaluate(() => window.__send({ action: "runMarks" }))).ok, true);
+      await typeFinal(page, "40", "80");
+      assert.deepEqual(await stored(page, "finalMarks"), { "00F-0000": mine });
+    }
+  },
+  {
+    name: "marks: with auto-run off, the student is still fixed when the page loads",
+    route: "/Student/StudentMarks", file: "marks.html", selector: "div.tab-pane",
+    store: { autoEnhance: false, finalMarks: { "00F-0000": mine } },
+    serve: (request) => (new URL(request.url()).pathname === "/" ? home(signedIn)(request) : undefined),
+    check: async (page) => {
+      await page.waitForTimeout(200);
+      signedIn = "00F-0001"; // someone else signs in from another tab
+      await page.evaluate(() => window.__send({ action: "runMarks" }));
+      assert.equal(await page.inputValue(FINAL_BOX), "40");
     }
   },
   {
