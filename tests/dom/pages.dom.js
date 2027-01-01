@@ -22,14 +22,19 @@ const CHROME_STUB = `
   window.__store = {};
   window.__listeners = [];
   window.__changed = [];
+  const lag = () => new Promise((resolve) => setTimeout(resolve, window.__lag || 0)); // a case can slow storage down
   const emit = (changes) => window.__changed.forEach((fn) => fn(changes, "local"));
   window.chrome = {
     runtime: { onMessage: { addListener: (fn) => window.__listeners.push(fn) } },
     storage: {
       local: {
-        get: async (keys) => (typeof keys === "string" ? { [keys]: window.__store[keys] } : { ...window.__store }),
+        get: async (keys) => {
+          if (window.__lag) await lag();
+          return JSON.parse(JSON.stringify(typeof keys === "string" ? { [keys]: window.__store[keys] } : { ...window.__store }));
+        },
         set: async (items) => {
-          Object.assign(window.__store, items);
+          if (window.__lag) await lag(); // only slowed cases wait: the others write at once, as before
+          Object.assign(window.__store, JSON.parse(JSON.stringify(items)));
           emit(Object.fromEntries(Object.entries(items).map(([k, v]) => [k, { newValue: v }])));
         },
         remove: async (key) => { delete window.__store[key]; emit({ [key]: {} }); }
@@ -212,6 +217,64 @@ const cases = [
     }
   },
   {
+    name: "marks: a final still being typed is saved without leaving the box",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home("00F-0000"),
+    check: async (page) => {
+      await page.locator("#c1-Final_Exam input[name=obtained]").fill("40");
+      await page.locator("#c1-Final_Exam input[name=total]").fill("80"); // never blurred, no change event
+      await page.waitForTimeout(800);
+      assert.deepEqual(await stored(page, "finalMarks"), { "00F-0000": mine });
+    }
+  },
+  {
+    name: "marks: quick edits in two courses are both kept when storage is slow",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home("00F-0000"), lag: 60,
+    check: async (page) => {
+      for (const [course, name, value] of [["c1", "obtained", "40"], ["c1", "total", "80"], ["c2", "obtained", "30"], ["c2", "total", "60"]]) {
+        const box = page.locator(`#${course}-Final_Exam input[name=${name}]`);
+        await box.fill(value);
+        await box.blur();
+      }
+      await page.waitForTimeout(1000);
+      assert.deepEqual(await stored(page, "finalMarks"), {
+        "00F-0000": { ...mine, "20263:c2": { obtained: "30", total: "60" } }
+      });
+    }
+  },
+  {
+    name: "marks: a roll number that failed once is asked for again, and what was typed is kept",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX,
+    serve: (() => {
+      let asked = 0;
+      return (request) => {
+        if (new URL(request.url()).pathname !== "/") return undefined;
+        return asked++ ? home("00F-0000")(request) : { status: 500, contentType: "text/html", body: "error" };
+      };
+    })(),
+    check: async (page) => {
+      assert.equal(await page.locator("#accordion-c1 .jugadu-not-saved").count(), 1);
+      await typeFinal(page, "40", "80");
+      assert.equal(await stored(page, "finalMarks"), undefined, "nothing is written while the student is unknown");
+      await page.evaluate(() => window.__send({ action: "runMarks" })); // the popup asks again
+      await page.waitForTimeout(300);
+      assert.deepEqual(await stored(page, "finalMarks"), { "00F-0000": mine });
+      assert.equal(await page.locator("#accordion-c1 .jugadu-not-saved").count(), 0, "the note goes once it is saved");
+      assert.equal(await page.inputValue(FINAL_BOX), "40");
+    }
+  },
+  {
+    name: "marks: a Home link that is only # falls back to the site root",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX,
+    serve: (request) => (new URL(request.url()).pathname === "/"
+      ? home("00F-0000")(request)
+      : fixture("marks.html").replace('<div class="m-content">', '<a href="#">Home</a><div class="m-content">')),
+    check: async (page) => {
+      assert.equal(await page.locator("#accordion-c1 .jugadu-not-saved").count(), 0);
+      await typeFinal(page, "40", "80");
+      assert.deepEqual(await stored(page, "finalMarks"), { "00F-0000": mine });
+    }
+  },
+  {
     name: "marks: signing in as someone else elsewhere does not move an open page",
     route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX,
     // Home answers with the first student once, then with the second.
@@ -347,7 +410,7 @@ const cases = [
       const reply = c.serve?.(request, submitted) ?? fixture(c.file);
       return route.fulfill(typeof reply === "string" ? { contentType: "text/html", body: reply } : reply);
     });
-    await page.addInitScript(`${CHROME_STUB}\nObject.assign(window.__store, ${JSON.stringify(c.store || {})});`);
+    await page.addInitScript(`window.__lag = ${c.lag || 0};\n${CHROME_STUB}\nObject.assign(window.__store, ${JSON.stringify(c.store || {})});`);
     try {
       await page.goto(`${ORIGIN}${c.route}`);
       await page.addStyleTag({ content: css });

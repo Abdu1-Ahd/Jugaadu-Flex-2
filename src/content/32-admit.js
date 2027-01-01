@@ -8,14 +8,18 @@ function extractRollNo(docOrText) {
 async function getRollNo() {
   const here = extractRollNo(document);
   if (here) return here;
-  const home = Array.from(document.querySelectorAll("a")).find((a) => /^home$/i.test(a.textContent.trim()));
-  try {
-    const doc = await fetchDoc(home?.getAttribute("href") || "/", { cache: "no-store", signal: AbortSignal.timeout(10000) });
-    return extractRollNo(doc);
-  } catch (err) {
-    logError("roll number fetch", err);
-    return null;
+  const link = Array.from(document.querySelectorAll("a")).find((a) => /^home$/i.test(a.textContent.trim()))?.getAttribute("href") || "";
+  // "#" and javascript: links are not pages. The site root is Home for a signed-in student, so try it as well.
+  const urls = [...new Set([/^\s*(#|javascript:)/i.test(link) ? "" : link, "/"].filter(Boolean))];
+  for (const url of urls) {
+    try {
+      const roll = extractRollNo(await fetchDoc(url, { cache: "no-store" }));
+      if (roll) return roll;
+    } catch (err) {
+      logError("roll number fetch", err);
+    }
   }
+  return null;
 }
 
 // Flex issues one admit card (the active exam's) at this URL; it takes no term parameter.
