@@ -343,6 +343,8 @@ function buildTabLabelMap() {
 
 // Final exam marks the student typed. Kept in this browser only, by roll number, then "semester:course".
 var savedFinals = {}; // the signed-in student's part
+// A final's "out of" is the same for every student, so it is kept once per course for every account here.
+var sharedTotals = {}; // "semester:course" -> total marks
 // No initial values: a second injection must not forget whose page this is.
 var finalsLookup;
 var finalsOwner; // roll number; undefined while looking, null when it can't be read
@@ -356,6 +358,11 @@ async function loadFinals() {
   // Looked up once per page load, so signing in as someone else elsewhere doesn't move this page.
   // A lookup that failed is not kept: a slow or failed request would otherwise stick until the page is reloaded.
   finalsLookup ??= getRollNo();
+  try {
+    sharedTotals = (await globalThis.chrome?.storage?.local?.get("finalTotals"))?.finalTotals || {};
+  } catch (err) {
+    logError("reading final totals", err);
+  }
   const owner = await finalsLookup;
   if (!owner) {
     finalsLookup = undefined;
@@ -398,8 +405,24 @@ function writeFinals(owner, entries) {
   return finalsQueue;
 }
 
+/** Remember a final's total for every account. Runs after the previous write has finished. */
+function writeSharedTotal(key, total) {
+  sharedTotals[key] = total;
+  finalsQueue = (finalsQueue || Promise.resolve()).then(async () => {
+    try {
+      const stored = (await globalThis.chrome?.storage?.local?.get("finalTotals"))?.finalTotals;
+      await globalThis.chrome?.storage?.local?.set({ finalTotals: { ...stored, [key]: total } });
+    } catch (err) {
+      logError("saving final total", err);
+    }
+  });
+  return finalsQueue;
+}
+
 async function saveFinal(key, marks) {
   savedFinals[key] = marks;
+  // The total is not private: keep it for other accounts even while this student is unknown.
+  if (Number(marks.total) > 0 && sharedTotals[key] !== marks.total) writeSharedTotal(key, marks.total);
   const owner = finalsOwner;
   if (!owner) {
     // Unknown student: never write where another account could read it. Keep it until we know.
@@ -477,6 +500,7 @@ function finalRows(section, key) {
     };
     for (const input of inputs) {
       input.addEventListener("input", () => {
+        input.jfTyped = true; // what the student typed is never replaced by a saved value
         clearTimeout(timer);
         timer = setTimeout(commit, 400);
       });
@@ -520,13 +544,15 @@ function fillFinal(courseEl, courseId, otherTotal, template, grandCard) {
   const rows = finalRows(section, key);
   if (!rows) return null;
 
+  // The total is shared by every account, so it is filled even before we know whose page this is.
+  if (!rows.total.jfTyped && !rows.total.value && sharedTotals[key]) rows.total.value = sharedTotals[key];
   // The boxes can be drawn before we know whose they are: fill them once we do, unless something was typed.
   if (finalsOwner && !rows.obtained.jfFilled) {
     rows.obtained.jfFilled = true;
     const saved = savedFinals[key];
-    if (saved && !rows.obtained.value && !rows.total.value) {
-      rows.obtained.value = saved.obtained ?? "";
-      rows.total.value = saved.total ?? "";
+    if (saved) {
+      if (!rows.obtained.jfTyped && !rows.obtained.value) rows.obtained.value = saved.obtained ?? "";
+      if (!rows.total.jfTyped && saved.total) rows.total.value = saved.total;
     }
   }
 
@@ -553,6 +579,27 @@ function fillFinal(courseEl, courseId, otherTotal, template, grandCard) {
   return absolute === null ? null : { weight, absolute };
 }
 
+/** Highlight an obtained-marks cell that includes a final the student typed. */
+function markCountsFinal(cell) {
+  cell.classList.add("jugadu-counts-final");
+  cell.title = "Includes the final exam you typed.";
+}
+
+/** Make an overview course name open that course's tab, as if its tab at the top had been clicked. */
+function linkToCourse(cell, courseId) {
+  const name = cell.textContent;
+  const link = el("a", "jugadu-course-link", name);
+  link.href = `#${courseId}`;
+  link.title = "Open this course";
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    const tab = Array.from(document.querySelectorAll('.nav-tabs a[href^="#"]')).find((a) => a.getAttribute("href") === `#${courseId}`);
+    tab?.click();
+    document.getElementById(courseId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  cell.replaceChildren(link);
+}
+
 function runMarks() {
   if (!onPage("student/studentmarks")) {
     return { ok: false, message: "Open the Marks page first." };
@@ -560,6 +607,8 @@ function runMarks() {
 
   const courses = document.querySelectorAll("div.tab-pane");
   const summaryRows = [];
+  const summaryCourses = []; // the tab each overview row belongs to
+  const withFinal = []; // overview rows whose obtained marks include a typed final
   let typedFinalCounted = false;
 
   for (const courseEl of courses) {
@@ -628,7 +677,7 @@ function runMarks() {
       const final = fillFinal(courseEl, courseId, published.globalWeightage, lastCard, grandCollapse?.closest?.(".card"));
       if (final) {
         // Typed marks add to obtained and total only; the class figures stay "before final".
-        sectionsData.push({ localObtained: final.absolute, stats: { total: final.weight, average: 0, minimum: 0, maximum: 0, partial: false } });
+        sectionsData.push({ localObtained: final.absolute, typedFinal: true, stats: { total: final.weight, average: 0, minimum: 0, maximum: 0, partial: false } });
         typedFinalCounted = true;
       }
     }
@@ -636,6 +685,7 @@ function runMarks() {
     const totals = computeMarksTotals(sectionsData);
     // "*" marks class figures that are missing something Flex hasn't published.
     const classFigure = (value) => `${value.toFixed(2)}${totals.partial ? "*" : ""}`;
+    const countsFinal = sectionsData.some((d) => d.typedFinal);
     const grandContainer = grandCollapse?.querySelector("tbody");
     if (grandContainer) {
       grandCollapse.classList.add("show");
@@ -652,6 +702,7 @@ function runMarks() {
       for (const [cls, cid, val] of cells) {
         const td = el("td", `text-center ${cls}`, val);
         if (cid) td.id = cid;
+        if (countsFinal && cls === "totalColObtMarks") markCountsFinal(td);
         tr.appendChild(td);
       }
       grandContainer.replaceChildren(tr);
@@ -659,6 +710,8 @@ function runMarks() {
     }
 
     const courseLabel = extractCourseName(courseEl.querySelector("h5")?.textContent) || courseId;
+    summaryCourses.push(courseId);
+    withFinal.push(countsFinal);
     summaryRows.push([
       courseLabel,
       totals.globalObtained.toFixed(2),
@@ -682,6 +735,13 @@ function runMarks() {
           tableCls: "m-table m-table--head-bg-info table-striped"
         }
       );
+      const bodyRows = document.querySelectorAll("#jugadu-marks-summary tbody tr");
+      summaryCourses.forEach((courseId, i) => {
+        const cells = bodyRows[i]?.cells;
+        if (!cells) return;
+        linkToCourse(cells[0], courseId);
+        if (withFinal[i]) markCountsFinal(cells[1]);
+      });
       if (typedFinalCounted) {
         const tag = el("span", "jugadu-before-final", "before final");
         tag.title = "Class figures do not include the finals you typed.";

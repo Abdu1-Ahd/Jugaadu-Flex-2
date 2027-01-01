@@ -199,6 +199,47 @@ const cases = [
     }
   },
   {
+    name: "marks: a final's total is shared by every account, the obtained marks are not",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home("00F-0001"),
+    store: { finalMarks: { "00F-0000": mine }, finalTotals: { "20263:c1": "80" } },
+    check: async (page) => {
+      assert.equal(await page.inputValue(FINAL_BOX), "", "the other account's obtained marks stay private");
+      assert.equal(await page.inputValue("#c1-Final_Exam input[name=total]"), "80", "but the total is already there");
+      await typeFinal(page, "20", "90");
+      assert.deepEqual(await stored(page, "finalTotals"), { "20263:c1": "90" }, "a corrected total reaches everyone");
+      assert.deepEqual(await stored(page, "finalMarks"), {
+        "00F-0000": mine,
+        "00F-0001": { "20263:c1": { obtained: "20", total: "90" } }
+      });
+    }
+  },
+  {
+    name: "marks: the total is shared even while the student is unknown, and a cleared total stays cleared",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home(null),
+    store: { finalTotals: { "20263:c1": "80" } },
+    check: async (page) => {
+      assert.equal(await page.inputValue("#c1-Final_Exam input[name=total]"), "80");
+      await page.locator("#c1-Final_Exam input[name=total]").fill("");
+      await page.locator("#c1-Final_Exam input[name=total]").blur();
+      assert.equal(await page.inputValue("#c1-Final_Exam input[name=total]"), "");
+      assert.deepEqual(await stored(page, "finalTotals"), { "20263:c1": "80" }, "clearing does not erase what others rely on");
+    }
+  },
+  {
+    name: "marks: overview names open their tab, and obtained marks with a typed final are highlighted",
+    route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home("00F-0000"),
+    store: { finalMarks: { "00F-0000": mine } },
+    check: async (page) => {
+      assert.deepEqual(await texts(page, "#jugadu-marks-summary .jugadu-counts-final"), ["61.00"], "only the course with a typed final");
+      assert.deepEqual(await texts(page, "#c1-Grand_Total_Marks .jugadu-counts-final"), ["61.00"]);
+      assert.equal(await page.locator("#c3-Grand_Total_Marks .jugadu-counts-final").count(), 0);
+      await page.click("#jugadu-marks-summary >> text=Fixtures 101");
+      assert.equal(await page.evaluate(() => window.__tab), "c2", "clicking a course name clicks its tab");
+      await typeFinal(page, "90", "80"); // more than the total: no longer counted
+      assert.equal(await page.locator("#jugadu-marks-summary .jugadu-counts-final").count(), 0);
+    }
+  },
+  {
     name: "marks: finals saved with no owner are not shown",
     route: "/Student/StudentMarks", file: "marks.html", selector: FINAL_BOX, serve: home("00F-0000"),
     store: { finalMarks: mine },
