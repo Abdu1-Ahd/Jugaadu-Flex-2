@@ -346,31 +346,67 @@ var savedFinals = {}; // the signed-in student's part
 // No initial values: a second injection must not forget whose page this is.
 var finalsLookup;
 var finalsOwner; // roll number; undefined while looking, null when it can't be read
+var pendingFinals; // typed while the student was unknown; written once we learn whose they are
+var finalsQueue; // storage writes wait for each other, so two quick edits cannot overwrite one another
+var finalsRetries; // automatic new attempts after a failed lookup
+var finalsRetryTimer;
 
 async function loadFinals() {
   if (!onPage("student/studentmarks")) return; // the popup can ask from any page: answer without a request
   // Looked up once per page load, so signing in as someone else elsewhere doesn't move this page.
+  // A lookup that failed is not kept: a slow or failed request would otherwise stick until the page is reloaded.
   finalsLookup ??= getRollNo();
-  finalsOwner = await finalsLookup;
-  if (!finalsOwner) return;
+  const owner = await finalsLookup;
+  if (!owner) {
+    finalsLookup = undefined;
+    finalsOwner = null;
+    return;
+  }
+  finalsOwner = owner;
+  const pending = pendingFinals;
+  pendingFinals = undefined;
   try {
-    savedFinals = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks?.[finalsOwner] || {};
+    const stored = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks?.[owner] || {};
+    savedFinals = { ...stored, ...pending }; // what was typed in the meantime wins
   } catch (err) {
     logError("reading final marks", err);
   }
+  if (pending && Object.keys(pending).length) await writeFinals(owner, pending);
+}
+
+/** After a failed lookup, ask again a few times in the background so the card recovers without a reload. */
+function retryFinalsLookup() {
+  if (finalsRetryTimer !== undefined || (finalsRetries ||= 0) >= 3) return;
+  finalsRetries++;
+  finalsRetryTimer = setTimeout(() => {
+    finalsRetryTimer = undefined;
+    loadFinals().then(runMarks);
+  }, 8000 * finalsRetries);
+}
+
+/** Add entries to one student's stored finals. Runs after the previous write has finished. */
+function writeFinals(owner, entries) {
+  finalsQueue = (finalsQueue || Promise.resolve()).then(async () => {
+    try {
+      // Read again first, so other students' marks and another open tab's courses are not overwritten.
+      const stored = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks;
+      await globalThis.chrome?.storage?.local?.set({ finalMarks: { ...stored, [owner]: { ...stored?.[owner], ...entries } } });
+    } catch (err) {
+      logError("saving final marks", err);
+    }
+  });
+  return finalsQueue;
 }
 
 async function saveFinal(key, marks) {
   savedFinals[key] = marks;
   const owner = finalsOwner;
-  if (!owner) return; // unknown student: never write where another account could read it
-  try {
-    // Read again first, so other students' marks and another open tab's courses are not overwritten.
-    const stored = (await globalThis.chrome?.storage?.local?.get("finalMarks"))?.finalMarks;
-    saveLocal({ finalMarks: { ...stored, [owner]: { ...stored?.[owner], [key]: marks } } });
-  } catch (err) {
-    logError("saving final marks", err);
+  if (!owner) {
+    // Unknown student: never write where another account could read it. Keep it until we know.
+    (pendingFinals ||= {})[key] = marks;
+    return;
   }
+  await writeFinals(owner, { [key]: marks });
 }
 
 /** True once Flex itself shows a mark in the card. */
@@ -433,9 +469,19 @@ function finalRows(section, key) {
       }
       return tr;
     };
+    // Save shortly after typing stops, not only when the box is left: a reload must not lose the last digits.
+    let timer;
+    const commit = () => {
+      clearTimeout(timer);
+      saveFinal(key, { obtained: inputs[0].value, total: inputs[1].value });
+    };
     for (const input of inputs) {
+      input.addEventListener("input", () => {
+        clearTimeout(timer);
+        timer = setTimeout(commit, 400);
+      });
       input.addEventListener("change", () => {
-        saveFinal(key, { obtained: inputs[0].value, total: inputs[1].value });
+        commit();
         runMarks();
       });
     }
@@ -470,14 +516,30 @@ function fillFinal(courseEl, courseId, otherTotal, template, grandCard) {
     section = card.querySelector(".collapse");
   }
   const semester = document.querySelector("#SemId")?.value || "";
-  const rows = finalRows(section, `${semester}:${courseId}`);
+  const key = `${semester}:${courseId}`;
+  const rows = finalRows(section, key);
   if (!rows) return null;
 
+  // The boxes can be drawn before we know whose they are: fill them once we do, unless something was typed.
+  if (finalsOwner && !rows.obtained.jfFilled) {
+    rows.obtained.jfFilled = true;
+    const saved = savedFinals[key];
+    if (saved && !rows.obtained.value && !rows.total.value) {
+      rows.obtained.value = saved.obtained ?? "";
+      rows.total.value = saved.total ?? "";
+    }
+  }
+
   const title = section.closest(".card")?.querySelector(".card-header button, .card-header a");
-  if (finalsOwner === null && title && !title.querySelector(".jugadu-not-saved")) {
-    const note = el("span", "jugadu-not-saved", " (Not saved)");
-    note.title = "Your roll number could not be read, so this final is not kept.";
-    title.append(note);
+  const notSaved = title?.querySelector(".jugadu-not-saved");
+  if (finalsOwner) notSaved?.remove();
+  else if (finalsOwner === null && title) {
+    if (!notSaved) {
+      const note = el("span", "jugadu-not-saved", " (Not saved)");
+      note.title = "Your roll number could not be read yet, so this final is not kept. Trying again.";
+      title.append(note);
+    }
+    retryFinalsLookup();
   }
 
   const { weight, absolute } = computeFinal(otherTotal, rows.obtained.value, rows.total.value);
@@ -711,14 +773,18 @@ function extractRollNo(docOrText) {
 async function getRollNo() {
   const here = extractRollNo(document);
   if (here) return here;
-  const home = Array.from(document.querySelectorAll("a")).find((a) => /^home$/i.test(a.textContent.trim()));
-  try {
-    const doc = await fetchDoc(home?.getAttribute("href") || "/", { cache: "no-store", signal: AbortSignal.timeout(10000) });
-    return extractRollNo(doc);
-  } catch (err) {
-    logError("roll number fetch", err);
-    return null;
+  const link = Array.from(document.querySelectorAll("a")).find((a) => /^home$/i.test(a.textContent.trim()))?.getAttribute("href") || "";
+  // "#" and javascript: links are not pages. The site root is Home for a signed-in student, so try it as well.
+  const urls = [...new Set([/^\s*(#|javascript:)/i.test(link) ? "" : link, "/"].filter(Boolean))];
+  for (const url of urls) {
+    try {
+      const roll = extractRollNo(await fetchDoc(url, { cache: "no-store" }));
+      if (roll) return roll;
+    } catch (err) {
+      logError("roll number fetch", err);
+    }
   }
+  return null;
 }
 
 // Flex issues one admit card (the active exam's) at this URL; it takes no term parameter.
