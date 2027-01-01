@@ -141,6 +141,25 @@
   background: #ffffff;
 }
 
+/* Obtained marks that include a final the student typed, and course names that open their tab. */
+.jugadu-summary-table td.jugadu-counts-final,
+.jugadu-grand-row td.jugadu-counts-final {
+  background: #fff4cc !important;
+  font-weight: 600;
+}
+
+.jugadu-course-link {
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.jugadu-course-link:hover,
+.jugadu-course-link:focus-visible {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .jugadu-row--warn td {
   background: #fef2f2 !important;
 }
