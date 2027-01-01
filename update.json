@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "build": 8,
-  "ref": "c5e010b2817cf7b917efa25a22d76fcb2583a971",
+  "build": 9,
+  "ref": "29b34f76b0f2ab5cb35206391907a6405beb5633",
   "shellVersion": "3.3.0",
   "minShellVersion": "3.2.0",
   "disabled": false,
   "notes": "",
   "files": {
-    "content.js": "dfc2c82544311ff12b407055e6fc82d423a19a20a628e6b8dd7c65f6c7481a74",
+    "content.js": "30ffd9247f1d36b20d5ed87e6c2937c206725870920b7d2a5f10f1b5960cc958",
     "shared.css": "a8e6264397948bbea344d869276793ed78eb3a9dcc08eff82c867ab35f54b5ba",
     "styles.css": "5350da1937babb20665e3a4a57d1e76e7d8b3c50f2a1af5b36b2e658be64691b",
     "popup-ui.html": "3786469174609c8302482fe5d25de9b94bda46f2aabc0348a963719b93280ec2",
